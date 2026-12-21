@@ -79,7 +79,7 @@ func (textTagger) Wrap(id string, payload []byte) ([]byte, error) {
 func (textTagger) Unwrap(frame []byte) (string, []byte, error) {
 	id, payload, ok := bytes.Cut(frame, []byte(":"))
 	if !ok {
-		return "", nil, errors.New("missing id separator")
+		return "", nil, errors.New("missing tag separator")
 	}
 	return string(id), payload, nil
 }
@@ -572,7 +572,7 @@ func TestBuiltInEnclosedFramingRejectsIDsContainingTheEndDelimiter(t *testing.T)
 		_, err := c.Do(context.Background(), []byte("ok"))
 		require.NoError(t, err, "request %d", i)
 	}
-	_, err := c.Do(context.Background(), []byte("id 62 is 00 00 00 3e"))
+	_, err := c.Do(context.Background(), []byte("tag 62 is 00 00 00 3e"))
 	assert.ErrorIs(t, err, framing.ErrRejected)
 	assert.ErrorIs(t, err, framing.ErrDelimiterInPayload)
 
@@ -606,11 +606,11 @@ func TestCorrelationIDOutsideTheDelimiters(t *testing.T) {
 	}
 	wg.Wait()
 
-	var sawID62 bool
+	var sawTag62 bool
 	for _, entry := range log.all() {
 		if strings.HasPrefix(entry, "out 0000003e") {
-			sawID62 = true
+			sawTag62 = true
 		}
 	}
-	assert.True(t, sawID62, "id 62 contains the end delimiter byte and must still go through")
+	assert.True(t, sawTag62, "tag 62 contains the end delimiter byte and must still go through")
 }
