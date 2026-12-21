@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/mniak/ondari/internal/testpki"
-	"github.com/mniak/ondari/tcp"
+	"github.com/mniak/ondari/transport/tcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

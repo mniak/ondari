@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/mniak/ondari"
-	"github.com/mniak/ondari/tcp"
+	"github.com/mniak/ondari/transport/tcp"
 )
 
 func ExampleDial() {

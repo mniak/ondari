@@ -47,7 +47,7 @@ var (
 // [WithReconnect], to replace broken ones, one call at a time per client.
 // [Single] turns an Opener into an [Acceptor] for [Serve].
 // [*github.com/mniak/ondari/channel.Listener] and
-// [*github.com/mniak/ondari/tcp.Dialer] implement it.
+// [*github.com/mniak/ondari/transport/tcp.Dialer] implement it.
 type Opener interface {
 	Open(ctx context.Context) (io.ReadWriteCloser, error)
 }

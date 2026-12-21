@@ -11,8 +11,10 @@ is assembled from independent pieces, and an application picks one of each:
 | Codec   | `codec`   | how application values become bytes and back        |
 
 The core packages have no networking. Channels are opened by the application and
-handed over as `io.ReadWriteCloser`; the `tcp` package opens them over TCP, with or
-without TLS, and the `channel` package offers in-memory channels and tracing.
+handed over as `io.ReadWriteCloser`. The packages under `transport/` open them
+over TCP (with or without TLS), Unix sockets, subprocess stdio, serial ports and
+WebSocket, and the `channel` package offers in-memory channels and tracing.
+Runnable programs are in [examples](examples).
 
 ## Assembling a protocol
 
@@ -275,8 +277,8 @@ Two kinds of values produce channels, whatever the medium:
 
 | Type | Method | Gives | Examples |
 |------|--------|-------|----------|
-| `Opener` | `Open(ctx)` | one new channel now, or an error | a serial port, `*tcp.Dialer`, `*channel.Listener` |
-| `Acceptor` | `Accept()`, `Close()` | the channels that arrive, one per call | `*tcp.Listener`, `*channel.Listener`, `Single(opener)` |
+| `Opener` | `Open(ctx)` | one new channel now, or an error | `*tcp.Dialer`, `*unix.Dialer`, `*serial.Port`, `*stdio.Command`, `*channel.Listener` |
+| `Acceptor` | `Accept()`, `Close()` | the channels that arrive, one per call | `*tcp.Listener`, `*unix.Listener`, `*channel.Listener`, `Single(opener)` |
 
 An opener never waits for the channel to become available and never retries: it
 opens or fails. Who calls it again, and when, is up to ondari.
@@ -458,6 +460,65 @@ Timeouts are on by default:
   `tcp.DefaultTimeout`; `WithHandshakeTimeout(d)` changes it and `0` disables it.
   The handshake runs on the first read or write of the channel, so a slow client
   never holds back `Accept`.
+
+## Other transports
+
+Every transport lives under `transport/` and follows the shape of `tcp`: a
+`Dial` that returns a client, a `Serve`, and an `ondari.Opener` (plus an
+`ondari.Acceptor` where it makes sense) for use on their own.
+
+| Package | Channel | Module |
+|---------|---------|--------|
+| `transport/tcp` | TCP, with or without TLS | `github.com/mniak/ondari` |
+| `transport/unix` | Unix domain sockets | `github.com/mniak/ondari` |
+| `transport/stdio` | the stdin and stdout of a subprocess, or of this process | `github.com/mniak/ondari` |
+| `transport/serial` | serial ports, through `go.bug.st/serial` | `github.com/mniak/ondari/transport/serial` |
+| `transport/websocket` | WebSocket, through `github.com/coder/websocket` | `github.com/mniak/ondari/transport/websocket` |
+
+```go
+client, err := unix.Dial(ctx, "/run/app.sock", protocol)
+client, err := stdio.Dial(ctx, stdio.NewCommand("./worker"), protocol)
+err = stdio.Serve(ctx, handler, protocol)
+
+client, err := serial.Dial(ctx, "/dev/ttyUSB0", protocol, serial.Baud(115200))
+err = serial.Serve(ctx, "/dev/ttyUSB0", handler, protocol)
+
+client, err := websocket.Dial(ctx, "wss://server.example/rpc", protocol)
+http.Handle("/rpc", websocket.Handler(handler, protocol))
+```
+
+The transports that need third-party code are separate modules, so the
+`ondari` module itself depends on nothing. Install them on their own:
+
+```sh
+go get github.com/mniak/ondari/transport/serial
+go get github.com/mniak/ondari/transport/websocket
+```
+
+## Examples
+
+The [examples](examples) directory holds runnable programs for each feature:
+
+```sh
+go run ./examples/echo-tcp
+```
+
+## Developing
+
+The separate modules require a published version of `ondari`. To work on them
+together with the code of this repository, create a Go workspace, which is
+local and ignored by git:
+
+```sh
+go work init . ./transport/serial ./transport/websocket
+```
+
+To test a module as its users get it, turn the workspace off:
+`GOWORK=off go test ./...`.
+
+When a separate module needs something new in `ondari`, tag `ondari` first
+(`vX.Y.Z`), then update the module with `go get github.com/mniak/ondari@vX.Y.Z`
+and tag it with its path as prefix, such as `transport/serial/vX.Y.Z`.
 
 ## Logging
 

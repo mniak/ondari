@@ -11,9 +11,10 @@
 //     become bytes and back.
 //
 // The core packages do no networking. Channels are opened by the application
-// and handed over as [io.ReadWriteCloser]. The [github.com/mniak/ondari/tcp]
-// package opens them over TCP, with or without TLS, and the
-// [github.com/mniak/ondari/channel] package offers in-memory channels
+// and handed over as [io.ReadWriteCloser]. The [github.com/mniak/ondari/transport/tcp]
+// package opens them over TCP, with or without TLS, and the other packages
+// under transport open them over Unix sockets, subprocess stdio, serial ports
+// and WebSocket. The [github.com/mniak/ondari/channel] package offers in-memory channels
 // ([github.com/mniak/ondari/channel.Pipe],
 // [github.com/mniak/ondari/channel.Listen]) and tracing.
 //
@@ -48,7 +49,7 @@
 //
 // [ServeConn] serves a single channel, and [Serve] serves every channel an
 // [Acceptor] hands over, such as a [*github.com/mniak/ondari/channel.Listener]
-// or a [*github.com/mniak/ondari/tcp.Listener]:
+// or a [*github.com/mniak/ondari/transport/tcp.Listener]:
 //
 //	handler := ondari.HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 //		return bytes.ToUpper(request), nil
