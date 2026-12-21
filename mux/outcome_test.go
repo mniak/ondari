@@ -1,0 +1,142 @@
+package mux_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/mniak/ondari/framing"
+	"github.com/mniak/ondari/internal/testchan"
+	"github.com/mniak/ondari/mux"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func assertNotSent(t *testing.T, err error) {
+	t.Helper()
+	require.Error(t, err)
+	assert.ErrorIs(t, err, mux.ErrNotSent)
+	assert.NotErrorIs(t, err, mux.ErrNoResponse)
+}
+
+func assertNoResponse(t *testing.T, err error) {
+	t.Helper()
+	require.Error(t, err)
+	assert.ErrorIs(t, err, mux.ErrNoResponse)
+	assert.NotErrorIs(t, err, mux.ErrNotSent)
+}
+
+func TestOutcomeAfterClose(t *testing.T) {
+	for name, strategy := range strategies() {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, strategy, upper)
+			require.NoError(t, f.requester.Close())
+
+			_, err := f.requester.Do(context.Background(), []byte("x"))
+
+			assertNotSent(t, err)
+			assert.ErrorIs(t, err, mux.ErrClosed)
+		})
+	}
+}
+
+func TestOutcomeWithCanceledContext(t *testing.T) {
+	for name, strategy := range strategies() {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, strategy, upper)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			_, err := f.requester.Do(ctx, []byte("x"))
+
+			assertNotSent(t, err)
+			assert.ErrorIs(t, err, context.Canceled)
+		})
+	}
+}
+
+func TestOutcomeWhenTheResponseNeverComes(t *testing.T) {
+	for name, strategy := range strategies() {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, strategy, func(ctx context.Context, _ []byte) ([]byte, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+			defer cancel()
+
+			_, err := f.requester.Do(ctx, []byte("x"))
+
+			assertNoResponse(t, err)
+			assert.ErrorIs(t, err, context.DeadlineExceeded)
+		})
+	}
+}
+
+func TestOutcomeWhenThePeerHangsUpAfterReading(t *testing.T) {
+	for name, strategy := range strategies() {
+		t.Run(name, func(t *testing.T) {
+			clientLink, serverLink := links(t)
+			requester, err := strategy.Requester(clientLink)
+			require.NoError(t, err)
+			defer requester.Close()
+			go func() {
+				_, _ = serverLink.Framer.ReadFrame()
+				serverLink.Conn.Close()
+			}()
+
+			_, err = requester.Do(context.Background(), []byte("x"))
+
+			assertNoResponse(t, err)
+			_, err = requester.Do(context.Background(), []byte("again"))
+			assertNotSent(t, err)
+			assert.ErrorIs(t, err, mux.ErrBroken)
+		})
+	}
+}
+
+func TestOutcomeWhenTheFrameIsRejected(t *testing.T) {
+	tiny := framing.LengthPrefix(framing.Uint8)
+	for name, strategy := range strategies() {
+		t.Run(name, func(t *testing.T) {
+			a, b := testchan.Pair()
+			defer a.Close()
+			defer b.Close()
+			requester, err := strategy.Requester(mux.Link{Conn: a, Framer: tiny(a)})
+			require.NoError(t, err)
+			defer requester.Close()
+
+			_, err = requester.Do(context.Background(), make([]byte, 300))
+
+			assertNotSent(t, err)
+			assert.ErrorIs(t, err, framing.ErrRejected)
+			assert.NoError(t, requester.Err())
+		})
+	}
+}
+
+func TestOutcomeWhenIDsRunOut(t *testing.T) {
+	f := start(t, mux.Tagged(mux.Prefix(1), func() mux.IDs { return exhausted{} }), upper)
+
+	_, err := f.requester.Do(context.Background(), []byte("x"))
+
+	assertNotSent(t, err)
+	assert.ErrorIs(t, err, mux.ErrTooManyInFlight)
+}
+
+type exhausted struct{}
+
+func (exhausted) Acquire() (string, error) { return "", mux.ErrTooManyInFlight }
+func (exhausted) Release(string)           {}
+func (exhausted) Abandon(string)           {}
+
+func TestOutcomeKeepsTheCause(t *testing.T) {
+	cause := errors.New("boom")
+	err := mux.NotSent(cause)
+
+	assert.ErrorIs(t, err, cause)
+	assert.Equal(t, "boom", err.Error())
+	assert.Same(t, err, mux.NoResponse(err))
+	assert.NoError(t, mux.NotSent(nil))
+}

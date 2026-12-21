@@ -1,0 +1,449 @@
+# ondari
+
+Building blocks for request/response protocols over any byte channel. A protocol
+is assembled from independent pieces, and an application picks one of each:
+
+| Layer   | Package   | Decides                                             |
+|---------|-----------|-----------------------------------------------------|
+| Channel | any `io.ReadWriteCloser` | where the bytes travel               |
+| Framing | `framing` | where each message starts and ends on the channel   |
+| Mux     | `mux`     | which response belongs to which request             |
+| Codec   | `codec`   | how application values become bytes and back        |
+
+The core packages have no networking. Channels are opened by the application and
+handed over as `io.ReadWriteCloser`; the `tcp` package opens them over TCP, with or
+without TLS, and the `channel` package offers in-memory channels and tracing.
+
+## Assembling a protocol
+
+```go
+protocol := ondari.Options(
+    ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
+    ondari.WithMux(mux.IDPrefix(4)),
+)
+
+client, err := ondari.NewClient(channel, protocol)
+response, err := client.Do(ctx, request)
+
+err = ondari.ServeConn(ctx, channel, handler, protocol)
+err = ondari.Serve(ctx, acceptor, handler, protocol)
+```
+
+The same value configures both sides. Without options a channel uses
+`framing.Raw` and `mux.Sequential`. Later options override earlier ones, and
+`Options` can be nested.
+
+Typed messages go through a codec:
+
+```go
+typed := codec.NewClient(client, codec.Binary[Request](), codec.Binary[Response]())
+handler := codec.Handler(codec.Binary[Request](), codec.Binary[Response](), serveRequest)
+```
+
+## How the layers stack
+
+Every layer wraps what the layer above produced and unwraps the same thing on the
+way back, like an onion:
+
+```
+application   hello
+mux           00 00 00 01 hello          the mux adds its correlation id
+framing       < 00 00 00 01 hello >      the framing adds the message boundaries
+channel       < 00 00 00 01 hello >
+```
+
+The framing is always the outermost layer, because it is the only one that knows
+where a message ends. Each layer only sees the interfaces of the others, never
+their options, so keeping the layers consistent is up to whoever assembles the
+protocol.
+
+### Correlation id outside the delimiters
+
+Some protocols put the id before the delimiters:
+
+```
+00 00 00 01 < hello >
+```
+
+This is still a framing decision. `framing.Prefixed` reads a fixed number of bytes
+and then delegates to another framing:
+
+```go
+ondari.Options(
+    ondari.WithFraming(framing.Prefixed(4, framing.Enclosed(framing.Byte('<'), framing.Byte('>')))),
+    ondari.WithMux(mux.IDPrefix(4)),
+)
+```
+
+The mux still sees `00 00 00 01 hello` and needs no change. The prefix size must
+match the id size; the pieces do not check each other. As a bonus, an id is never
+mistaken for a delimiter, since it is outside them.
+
+## Framing
+
+| Piece | Wire format |
+|-------|-------------|
+| `LengthPrefix(Uint8)`, `LengthPrefix(Uint16BE)`, `LengthPrefix(Uint16LE)` | length header, then the payload |
+| `LengthPrefix(h)` | any `Header` the application implements (wider, ASCII, ...) |
+| `Enclosed(start, end, ...)` | `start payload end`; anything before `start` is discarded |
+| `Terminated(end, ...)` | `payload end`; everything up to `end` is the message |
+| `Fixed(n)` | exactly `n` bytes |
+| `Raw(bufferSize)` | whatever a single read returned |
+| `Prefixed(n, inner)` | `n` bytes, then a frame of `inner` |
+| `Observe(f, observers...)` | `f`, reporting every frame read or written |
+
+Delimiters are byte sequences built with `framing.Byte(0x02)`, `framing.Rune('«')`
+(UTF-8 encoded) or `framing.String("-----BEGIN-----\n")`.
+
+`Enclosed` and `Terminated` accept:
+
+- `KeepDelimiters()`: frames read include the delimiters, and frames written must
+  already include them. A frame is then byte for byte what travels on the channel.
+- `WithEscaping(e)`: how a payload containing the end delimiter is handled. The
+  default, `framing.Reject`, refuses it with `ErrRejected`. Applications can plug
+  their own `Escaping`, such as an escape byte before reserved bytes. An `Escaping`
+  reads the body through a `framing.BodyReader`, which enforces the maximum size.
+- `MaxSize(n)` and `NoMaxSize()`: the largest body accepted, counted as the bytes
+  between the delimiters on the wire, after escaping. It defaults to
+  `framing.DefaultMaxSize` (64 KiB). Writing a larger frame is refused with
+  `ErrRejected`; reading one fails with `ErrFrameTooLarge` and makes the channel
+  unusable, since the rest of that frame is still on the wire. Bytes skipped
+  before a start delimiter do not count, and are never kept in memory.
+
+A frame refused before anything is written fails with `framing.ErrRejected` and
+leaves the channel usable.
+
+Framings that buffer reads must obtain their reader with `framing.BufferedReader`
+so that `Prefixed` and similar compositions share one buffer instead of losing the
+bytes read ahead.
+
+## Mux
+
+| Piece | In flight | Response matched by | Other side must |
+|-------|-----------|---------------------|-----------------|
+| `Sequential()` | one; callers queue in arrival order | being the only request | nothing |
+| `Pipelined(window)` | up to `window` (0 = unbounded) | order | answer in the order it received |
+| `IDPrefix(n)` | unbounded | an `n`-byte counter prefixed to the payload | return the id |
+| `IDPrefixRandom(n)` | unbounded | a random `n`-byte prefix | return the id |
+| `Tagged(tagger, ids)` | unbounded | any combination of `Tagger` and `IDs` | return the id |
+
+`Tagged` splits two concerns:
+
+- A `Tagger` decides where the id goes in a message (`Wrap` and `Unwrap`).
+  `mux.Prefix(n)` puts it in front.
+- An `IDs` allocator hands out ids and decides when an id can be used again. A
+  factory creates one allocator per channel. Its lifecycle is `Acquire`, then
+  either `Release` (answered, or never sent) or `Abandon` (the caller gave up and a
+  late response may still arrive; a `Release` follows if it does).
+
+`IDPrefix(n)` is `Tagged(Prefix(n), SequentialIDs(n))` and `IDPrefixRandom(n)` is
+`Tagged(Prefix(n), RandomIDs(n))`. The built-in allocators treat abandoned ids
+differently:
+
+| Allocator | An abandoned id can be used again |
+|-----------|-----------------------------------|
+| `SequentialIDs(n)` | at once; the counter only reaches it again after going all the way around |
+| `RandomIDs(n)` | only after its late response arrives, since a random draw could repeat it at any time |
+| `Quarantine(ids, d)` | after `d`, or earlier when its late response arrives; wraps any allocator |
+
+Allocators are called from several goroutines and must be safe for concurrent use.
+
+When a request gives up on its context:
+
+- `Sequential` discards the channel, since a late response would reach the next
+  caller.
+- `Pipelined` and the tagged strategies keep the channel and drop the late
+  response.
+
+`Client.Err` reports when the channel became unusable.
+
+## Combinations to avoid
+
+These combinations assemble without error but cannot work. Avoiding them is the
+responsibility of whoever assembles the protocol.
+
+- **`KeepDelimiters` with `IDPrefix`, `IDPrefixRandom` or `Tagged`.** The mux
+  expects the frame to begin with its id, but the frame begins with the start
+  delimiter. Writes are refused because the mux output carries no delimiters, and
+  reads hand the delimiter to the mux as part of the id. Use `KeepDelimiters` with
+  `Sequential` or `Pipelined`, where the application itself writes and reads the
+  delimiters.
+- **`Raw` with any mux that keeps several requests in flight.** Two messages can
+  arrive in a single read and become one frame. Use `Raw` with `Sequential`.
+- **`Fixed(n)` with an id mux.** The id is part of the frame, so the payload must
+  be exactly `n` minus the id size.
+- **Binary ids inside delimiters with `framing.Reject`.** A request whose id
+  contains the end delimiter is refused. Use text ids (a `Tagger` and `IDs` of your
+  own), an `Escaping`, or move the id out with `Prefixed`.
+- **Escaping by repeating the end delimiter** (`]]` meaning `]`). It can be
+  written as an `Escaping`, but the end of a frame is only known when the next
+  byte arrives, so a response waits until the following message.
+
+## Failed requests
+
+Every error from `Client.Do` says whether the request may have reached the peer:
+
+| Error | Meaning | Safe to send again |
+|-------|---------|--------------------|
+| `ondari.ErrNotSent` | nothing was written: the client was closed or broken, the context ended first, the framing rejected the request, no correlation id was free, or no connection could be made | yes |
+| `ondari.ErrNoResponse` | the request was written, or writing it started, and no response came: the context ended, or the channel broke | only if the operation is idempotent |
+
+```go
+response, err := client.Do(ctx, request)
+switch {
+case errors.Is(err, ondari.ErrNotSent):
+    // the peer never saw it
+case errors.Is(err, ondari.ErrNoResponse):
+    // the peer may have acted on it
+}
+```
+
+The original cause is kept: `errors.Is(err, context.DeadlineExceeded)` and
+`errors.Is(err, framing.ErrRejected)` still work. The same errors are
+`mux.ErrNotSent` and `mux.ErrNoResponse` below `ondari`, and `mux.NotSent` and
+`mux.NoResponse` classify errors of custom strategies.
+
+## Reconnecting
+
+A client built with `NewClient` lives as long as its channel. To reconnect, give
+the client a way to open channels and ask for it explicitly:
+
+```go
+client, err := ondari.Dial(ctx, tcp.Dialer("server.example:1500"), protocol,
+    ondari.WithReconnect(ondari.ExponentialBackoff(100*time.Millisecond, 10*time.Second)),
+)
+```
+
+- `Dial` opens the first channel right away and fails if it cannot.
+- Without `WithReconnect`, a client from `Dial` behaves like one from `NewClient`.
+- With it, a broken channel is replaced on the next request. Only one dial runs at
+  a time; concurrent requests wait for it.
+- After a failed dial, requests fail with `ErrUnavailable` (also `ErrNotSent`)
+  until the backoff ends. `nil` dials again on every request.
+- A request that failed with `ErrNotSent` because the channel had broken is sent
+  once on the new channel. A request that may have been sent is never repeated:
+  its `ErrNoResponse` reaches the caller.
+- With `Sequential` and `Pipelined`, a broken channel may only show when the next
+  request is written, so that request fails with `ErrNoResponse` and the one after
+  it reconnects. With id-tagged muxes the read loop notices first.
+- `WithReconnect` on `NewClient` fails with `ErrNeedsDialer`.
+
+A `ondari.Dialer` is `func(ctx) (io.ReadWriteCloser, error)`; `tcp.Dialer` and
+`(*channel.Listener).Dial` both fit.
+
+## Idle timeout
+
+`WithIdleTimeout(d)` closes a channel that had no request in flight for `d`. It is
+off by default.
+
+- On a client, the clock starts with the connection and stops while any request
+  is in flight, so a slow response is never cut. Afterwards, requests fail with
+  `ErrIdle` (also `ErrNotSent`); with `WithReconnect`, the next request opens a
+  new channel without waiting for the backoff.
+- On a server, it applies to each channel on its own, from the moment it is
+  served and between handler calls. `ServeConn` returns `ErrIdle`.
+
+## Middleware and forwarding
+
+A `Middleware` wraps a `Handler`. The same middleware works on both sides, because
+`Client.Do` has the shape of a handler:
+
+```go
+ondari.WithMiddleware(
+    ondari.Log(logger, slog.LevelDebug),
+    ondari.Timeout(2*time.Second),
+)
+```
+
+The first middleware is the outermost. On a server, middleware runs inside the
+panic recovery and before `WithErrorResponder`, so it sees handler errors; on a
+client, it runs outside `WithRequestTimeout`. `Chain(handler, middleware...)`
+applies them by hand. `Log` records sizes, duration and errors, never contents.
+
+`Forward(doer)` turns anything with a `Do` method, such as a `*Client`, into a
+handler. A proxy is a server whose handler forwards to a client, and the two sides
+need not speak the same protocol:
+
+```go
+upstream, err := ondari.Dial(ctx, tcp.Dialer(backend), backendProtocol, ondari.WithReconnect(nil))
+err = ondari.Serve(ctx, listener, ondari.Forward(upstream), frontProtocol,
+    ondari.WithErrorResponder(failureResponse),
+)
+```
+
+Many front channels share the one upstream client; with an id-tagged mux their
+requests travel concurrently. Cancellation of a front request cancels its upstream
+request.
+
+## Channels
+
+The `channel` package holds utilities that work with any channel:
+
+| Function | Gives |
+|----------|-------|
+| `Pipe()` | two connected in-memory ends, with read deadlines, so cancellation works as on a socket |
+| `Listen()` | an in-memory `*Listener`: an `Acceptor` for `Serve`, and `Dial` for clients |
+| `Trace(rw, fn)` | a channel that reports every read, write and close to `fn`, keeping the deadlines of `rw` |
+| `TraceTo(w)` | an `fn` that writes each event as hex and quoted text |
+| `TraceToLogger(logger, level)` | an `fn` that logs each event; `channel.Event` is a `slog.LogValuer` |
+
+Tracing sees the raw bytes, before any framing, which helps when frames never
+form. Observers (below) see whole frames instead.
+
+## TCP and TLS
+
+`tcp.Dial` returns a `net.Conn` ready for `ondari.NewClient`, and `tcp.Listen`
+returns a `*tcp.Listener` ready for `ondari.Serve`:
+
+```go
+conn, err := tcp.Dial(ctx, "server.example:1500",
+    tcp.WithTLS(
+        tcp.TrustPEM(chainPEM),
+        tcp.ServerName("backend.internal"),
+        tcp.ClientCertificateFiles("client.pem", "client.key"),
+    ),
+)
+client, err := ondari.NewClient(conn, protocol)
+
+ln, err := tcp.Listen(ctx, ":1500",
+    tcp.WithServerTLS(
+        tcp.CertificateFiles("server.pem", "server.key"),
+        tcp.ClientCAsFiles("clients-ca.pem"),
+        tcp.RequireClientCert(),
+    ),
+)
+err = ondari.Serve(ctx, ln, handler, protocol)
+```
+
+Client TLS options:
+
+| Option | Effect |
+|--------|--------|
+| none | the server is verified against the system roots and the host of the address |
+| `TrustPEM`, `TrustFiles`, `TrustPool` | verify the server against these certificates instead; several sources add up. Any certificate in them is trusted, whether a root or an intermediate. |
+| `ServerName(name)` | verify the certificate against `name` and send it as SNI, for when the address differs from the name in the certificate, such as behind a proxy |
+| `SkipVerify()` | accept any server certificate; cannot be combined with a trust chain |
+| `ClientCertificate`, `ClientCertificatePEM`, `ClientCertificateFiles` | present a client certificate (mTLS) |
+| `InspectServerCertificate(fn)` | call `fn` with the certificates the server presented, the name they were checked against and the verification error, on every handshake |
+| `MinVersion(v)` | lowest TLS version accepted; TLS 1.2 by default |
+
+`tcp.Dialer(address, options...)` returns the same dial as a `ondari.Dialer`.
+
+Server TLS options are `Certificate`, `CertificatePEM` and `CertificateFiles` for
+the server identity, `ClientCAsPEM` and `ClientCAsFiles` to verify client
+certificates when presented, `RequireClientCert` to demand them, and
+`ServerMinVersion`.
+
+To learn why a server certificate is rejected, inspect it and log it on failure.
+A `tcp.CertificateCheck` logs every certificate of the chain with its subject,
+issuer, names, addresses, validity, serial, key usages and fingerprint:
+
+```go
+tcp.InspectServerCertificate(func(check tcp.CertificateCheck) {
+    if check.Err != nil {
+        logger.Error("server certificate rejected", "check", check)
+    }
+})
+```
+
+With an inspector, the package verifies the certificate itself, with the same
+rules as the standard handshake, because the standard handshake gives up before
+any hook runs when verification fails.
+
+Timeouts are on by default:
+
+- `tcp.Dial` gives up after `tcp.DefaultTimeout` (10 seconds) to connect and finish
+  the TLS handshake. `WithTimeout(d)` changes it; `WithTimeout(0)` leaves only the
+  context.
+- With TLS, each accepted connection must finish its handshake within
+  `tcp.DefaultTimeout`; `WithHandshakeTimeout(d)` changes it and `0` disables it.
+  The handshake runs on the first read or write of the channel, so a slow client
+  never holds back `Accept`.
+
+## Logging
+
+Nothing is logged unless a logger is given: the default discards everything, and
+the package never writes to the global `slog` logger, the `log` package, standard
+output or standard error. Each client, server or channel takes its own logger:
+
+```go
+client, err := ondari.NewClient(channel, protocol, ondari.WithLogger(logger))
+err = ondari.Serve(ctx, acceptor, handler, protocol, ondari.WithLogger(serverLogger))
+```
+
+Below `ondari`, a `mux.Link` carries the logger for one channel.
+
+## Observing traffic
+
+`ondari.WithObserver(framing.Dump(os.Stderr))` prints every frame in hex, in both
+directions, on either side. Observers see whole frames, ids included.
+
+## Concurrency
+
+Everything the package provides is safe for concurrent use:
+
+- `Client.Do`, `Client.Err` and `Client.Close` can be called from any number of
+  goroutines, and `Close` can run while requests are in flight.
+- Built-in framers accept concurrent `ReadFrame` calls and concurrent `WriteFrame`
+  calls; each call reads or writes one whole frame. Reading and writing proceed
+  independently of each other.
+- Options, framing factories, mux strategies and codecs are plain values that can
+  be shared by any number of channels at once.
+- Observers receive their own copy of each frame, and observers of one framer see
+  frames in the order they were read or written.
+
+The pieces an application provides must keep these promises:
+
+| Piece | Must |
+|-------|------|
+| Channel | allow `Read` and `Write` at the same time, and make `Close` unblock a pending `Read` or `Write` instead of waiting for it, as `net.Conn` does. A request is only interrupted by its context if this holds. |
+| `Acceptor` | make `Close` unblock a pending `Accept`. |
+| `Handler` | be safe for concurrent calls; `Pipelined`, the tagged strategies and `Serve` call it from several goroutines. It should return when its context ends, because shutdown waits for running handlers. |
+| `Observer` | be safe for concurrent calls, return quickly and never call the framer it observes; it runs while that framer holds its lock for the direction being observed. |
+| `Tagger`, `Header`, `Escaping`, `Codec` | be safe for concurrent calls if they keep state, since one value is shared by every channel it is assembled into. |
+| `IDs` | be safe for concurrent calls; one allocator serves every request of its channel. |
+
+Custom framers used through `ondari` only need to allow one `ReadFrame` at the
+same time as one `WriteFrame`, since the mux never calls either concurrently with
+itself. Custom framers used directly by the application should follow the built-in
+ones.
+
+## Security
+
+The peer on the other end of a channel may be hostile. The package defends against
+what it can see:
+
+- **Frame injection.** `framing.Reject` refuses any payload that would move a frame
+  boundary: payloads that contain the end delimiter, and payloads whose last bytes
+  plus the end delimiter would form the delimiter earlier (`a]` before `]]`). Custom
+  `Escaping` implementations carry the same duty.
+- **Responses reaching the wrong caller.** If the id of a request that gave up is
+  handed out again before its late response arrives, that response reaches the
+  newer request. Whether this can happen is a property of the `IDs` allocator:
+  `SequentialIDs` only reuses an id after going around its whole range, which
+  takes four billion requests with 4-byte ids but only 256 with 1-byte ids;
+  `RandomIDs` never reuses an abandoned id before its response arrives; and
+  `Quarantine` holds it for a chosen time. With small ids, prefer `Quarantine` or
+  `RandomIDs`, especially when one channel carries requests from different
+  clients.
+- **Handler panics.** A panic in a handler is recovered and handled like an error
+  that ends only that channel, or goes to the `ErrorResponder`. The error is
+  `ondari.ErrHandlerPanicked`, without the panic value, so replying with the error
+  text leaks nothing; the value and stack trace go to the logger.
+- **Errors and logs** carry sizes, delimiters and ids, never payload bytes.
+
+Limits are opt-in, and choosing them is up to whoever assembles the protocol:
+
+| Exposure | How to bound it |
+|----------|-----------------|
+| A peer floods requests and every one starts a handler | `ondari.WithMaxConcurrentHandlers(n)`. Once `n` handlers run, the channel stops being read, so the pressure goes back to the peer instead of into memory. Without it, `IDPrefix` and `Tagged` start one goroutine per request, and `Pipelined` queues up to 1024. |
+| A frame that never ends grows without limit | Delimited framings stop at `framing.DefaultMaxSize` unless given `MaxSize(n)` or `NoMaxSize()`. Length prefixes stop at what their header can express; a custom `Header` must bound itself. |
+| A peer stays connected and sends nothing, or only bytes before a start delimiter | The package sets no idle timeout. Use channel deadlines, a context per `ServeConn`, or both. |
+| Too many channels | `Serve` takes every channel its `Acceptor` hands over; limit them in the `Acceptor`. |
+| Requests without responses pile up in `Pipelined` | Give it a window: `mux.Pipelined(n)`. |
+
+Two more points need care:
+
+- `Sequential` and `Pipelined` match responses by position, so they trust the peer to
+  answer every request exactly once and in order. When it may not, use an id.
+- `framing.Dump` prints whole frames. Never enable it where frames carry secrets.
