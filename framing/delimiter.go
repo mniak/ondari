@@ -10,35 +10,65 @@ import (
 )
 
 var (
+	// ErrDelimiterInPayload is returned, wrapped in [ErrRejected], by [Reject]
+	// when a payload contains the end delimiter.
 	ErrDelimiterInPayload = errors.New("framing: payload contains the delimiter")
-	ErrMissingDelimiters  = errors.New("framing: frame does not carry its delimiters")
-	ErrFrameTooLarge      = errors.New("framing: frame exceeds the maximum size")
+	// ErrMissingDelimiters is returned, wrapped in [ErrRejected], when
+	// [KeepDelimiters] is set and a frame written does not start with the
+	// start delimiter and end with the end delimiter.
+	ErrMissingDelimiters = errors.New("framing: frame does not carry its delimiters")
+	// ErrFrameTooLarge is returned when a body exceeds the maximum size. On
+	// write it is wrapped in [ErrRejected] and the channel stays usable; on
+	// read the channel is left unusable, since the rest of the frame is still
+	// on the wire.
+	ErrFrameTooLarge = errors.New("framing: frame exceeds the maximum size")
 )
 
+// DefaultMaxSize is the maximum body size, in bytes, used by [Enclosed] and
+// [Terminated] unless [MaxSize] or [NoMaxSize] is given.
 const DefaultMaxSize = 64 * 1024
 
+// Byte returns a delimiter made of the single byte b.
 func Byte(b byte) []byte {
 	return []byte{b}
 }
 
+// Rune returns a delimiter made of the UTF-8 encoding of r.
 func Rune(r rune) []byte {
 	return utf8.AppendRune(nil, r)
 }
 
+// String returns a delimiter made of the bytes of s.
 func String(s string) []byte {
 	return []byte(s)
 }
 
+// Delimiters holds the delimiters of a framing, as passed to an [Escaping].
+// Start is empty for [Terminated].
 type Delimiters struct {
 	Start []byte
 	End   []byte
 }
 
+// Escaping decides how payloads that contain the end delimiter are carried.
+// It is used by [Enclosed] and [Terminated] through [WithEscaping]. An
+// Escaping may be shared by many framers, so implementations should be safe
+// for concurrent use.
 type Escaping interface {
+	// Escape returns the body to write between the delimiters for payload.
+	// An error refuses the frame, and is returned wrapped in [ErrRejected].
 	Escape(payload []byte, d Delimiters) ([]byte, error)
+	// ReadBody reads a body and its end delimiter from r, after the start
+	// delimiter if any, and returns the payload without the end delimiter.
+	// Errors from r, including [ErrFrameTooLarge], should be returned.
 	ReadBody(r *BodyReader, d Delimiters) ([]byte, error)
 }
 
+// BodyReader gives an [Escaping] access to the channel while reading a
+// body. Bytes consumed through ReadByte and ReadBytes count towards the
+// maximum size, which includes the end delimiter; Peek does not consume.
+// It is valid only during the ReadBody call it was passed to and is not safe
+// for concurrent use.
 type BodyReader struct {
 	r         *bufio.Reader
 	remaining int
@@ -56,6 +86,8 @@ func (b *BodyReader) consume(n int) error {
 	return nil
 }
 
+// ReadByte reads one byte. It returns [ErrFrameTooLarge] when the maximum
+// size has been reached.
 func (b *BodyReader) ReadByte() (byte, error) {
 	if b.remaining == 0 {
 		return 0, ErrFrameTooLarge
@@ -67,10 +99,17 @@ func (b *BodyReader) ReadByte() (byte, error) {
 	return c, b.consume(1)
 }
 
+// Peek returns the next n bytes without consuming them, with the semantics
+// of [bufio.Reader.Peek]. The returned slice is valid only until the next
+// read.
 func (b *BodyReader) Peek(n int) ([]byte, error) {
 	return b.r.Peek(n)
 }
 
+// ReadBytes reads until the first occurrence of delim and returns the bytes
+// read, delim included. It returns [ErrFrameTooLarge], and no data, when the
+// bytes read exceed the maximum size, and any read error together with the
+// bytes read before it.
 func (b *BodyReader) ReadBytes(delim byte) ([]byte, error) {
 	var out []byte
 	for {
@@ -86,8 +125,13 @@ func (b *BodyReader) ReadBytes(delim byte) ([]byte, error) {
 	}
 }
 
+// Reject is the default [Escaping]. It writes payloads unchanged and refuses
+// those that contain the end delimiter, including across the boundary with
+// the end delimiter itself, with [ErrDelimiterInPayload]. When reading, the
+// body ends at the first occurrence of the end delimiter.
 var Reject Escaping = rejectEscaping{}
 
+// DelimiterOption configures [Enclosed] and [Terminated].
 type DelimiterOption func(*delimiterConfig)
 
 type delimiterConfig struct {
@@ -96,26 +140,55 @@ type delimiterConfig struct {
 	maxSize  int
 }
 
+// KeepDelimiters makes frames read include their delimiters, and requires
+// frames written to include them already; a frame that does not fails with
+// [ErrMissingDelimiters] wrapped in [ErrRejected]. The delimiters are
+// stripped before escaping and added back afterwards, so a frame is byte for
+// byte what travels on the channel when no escaping changes it.
 func KeepDelimiters() DelimiterOption {
 	return func(c *delimiterConfig) { c.keep = true }
 }
 
+// WithEscaping sets how payloads containing the end delimiter are handled.
+// The default is [Reject]. A nil Escaping makes the framer fail every call.
 func WithEscaping(e Escaping) DelimiterOption {
 	return func(c *delimiterConfig) { c.escaping = e }
 }
 
+// MaxSize sets the largest body, in bytes, accepted between the delimiters
+// on the wire after escaping. Writing a larger body fails with
+// [ErrFrameTooLarge] wrapped in [ErrRejected]; reading one fails with
+// [ErrFrameTooLarge]. n must be positive, otherwise the framer fails every
+// call. The default is [DefaultMaxSize].
 func MaxSize(n int) DelimiterOption {
 	return func(c *delimiterConfig) { c.maxSize = n }
 }
 
+// NoMaxSize removes the limit on the body size, so a peer that never sends
+// the end delimiter makes the reader buffer without bound.
 func NoMaxSize() DelimiterOption {
 	return func(c *delimiterConfig) { c.maxSize = -1 }
 }
 
+// Enclosed returns a [Factory] for frames written as start, payload, end.
+//
+// When reading, any bytes before the start delimiter are discarded without
+// being kept in memory, then the body is read up to the end delimiter by the
+// configured [Escaping]. The channel ending while skipping returns that
+// error, such as io.EOF; ending inside a body returns io.ErrUnexpectedEOF.
+// Delimiters are copied, so the slices may be reused afterwards. Empty
+// delimiters make the framer fail every call. See [DelimiterOption] for the
+// options.
 func Enclosed(start, end []byte, opts ...DelimiterOption) Factory {
 	return delimitedFactory(Delimiters{Start: start, End: end}, true, opts)
 }
 
+// Terminated returns a [Factory] for frames written as payload followed by
+// end. Everything read up to the end delimiter is the frame. It returns
+// io.EOF when the channel ends before any byte of a frame, and
+// io.ErrUnexpectedEOF when it ends inside one. The delimiter is copied. An
+// empty delimiter makes the framer fail every call. See [DelimiterOption] for
+// the options.
 func Terminated(end []byte, opts ...DelimiterOption) Factory {
 	return delimitedFactory(Delimiters{End: end}, false, opts)
 }

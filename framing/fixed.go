@@ -6,6 +6,11 @@ import (
 	"io"
 )
 
+// Fixed returns a [Factory] for frames of exactly size bytes with no
+// boundaries on the wire. Writing a payload of any other length fails with
+// [ErrRejected]. Reading returns io.EOF when the channel ends before a frame
+// and io.ErrUnexpectedEOF when it ends inside one. A size below 1 makes the
+// framer fail every call.
 func Fixed(size int) Factory {
 	return func(rw io.ReadWriter) Framer {
 		if size < 1 {

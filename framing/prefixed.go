@@ -12,6 +12,11 @@ type bufferedSource interface {
 	BufferedReader() *bufio.Reader
 }
 
+// BufferedReader returns the buffered reader to use for r. When r is a
+// [bufio.Reader] or a channel given to the inner framing of [Prefixed], its
+// existing buffer is returned so that bytes read ahead are not lost;
+// otherwise a new [bufio.Reader] wraps r. Framings that buffer reads should
+// obtain their reader through it.
 func BufferedReader(r io.Reader) *bufio.Reader {
 	switch src := r.(type) {
 	case bufferedSource:
@@ -23,6 +28,17 @@ func BufferedReader(r io.Reader) *bufio.Reader {
 	}
 }
 
+// Prefixed returns a [Factory] for frames that start with size bytes outside
+// the framing of inner, followed by a frame of inner. This places a value such
+// as a correlation id before the delimiters of inner.
+//
+// ReadFrame returns the prefix followed by the frame of inner. WriteFrame
+// writes the first size bytes of frame as is and the rest as a frame of
+// inner, in a single write; a frame shorter than size fails with
+// [ErrRejected], as do rejections of inner. Reading returns io.EOF when the
+// channel ends before a frame and io.ErrUnexpectedEOF when it ends anywhere
+// inside one. A size below 1 or a nil inner makes the framer fail every
+// call.
 func Prefixed(size int, inner Factory) Factory {
 	return func(rw io.ReadWriter) Framer {
 		if size < 1 {

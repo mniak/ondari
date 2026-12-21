@@ -9,19 +9,37 @@ import (
 )
 
 var (
+	// ErrInvalidHeader is returned when a [Header] has a non-positive size,
+	// decodes to a negative length, is given or encodes to the wrong number of
+	// bytes. On write it is wrapped in [ErrRejected].
 	ErrInvalidHeader = errors.New("framing: invalid length header")
-	ErrTooLarge      = errors.New("framing: payload too large for the length header")
+	// ErrTooLarge is returned by the built-in headers, wrapped in
+	// [ErrRejected] by [LengthPrefix], when a payload length does not fit.
+	ErrTooLarge = errors.New("framing: payload too large for the length header")
 )
 
+// Header encodes and decodes the length header of [LengthPrefix].
+// Implementations should be safe for concurrent use, since a header is shared
+// by every framer of a factory.
 type Header interface {
+	// Size returns the length of the header in bytes. It must be positive
+	// and constant.
 	Size() int
+	// Encode returns the header for a payload of payloadLen bytes, exactly
+	// Size bytes long. An error refuses the frame.
 	Encode(payloadLen int) ([]byte, error)
+	// Decode returns the payload length carried by a header of Size bytes.
 	Decode(header []byte) (payloadLen int, err error)
 }
 
 var (
-	Uint8    Header = uint8Header{}
+	// Uint8 is a one-byte header, for payloads of up to 255 bytes.
+	Uint8 Header = uint8Header{}
+	// Uint16BE is a two-byte big-endian header, for payloads of up to 65535
+	// bytes.
 	Uint16BE Header = uint16Header{order: binary.BigEndian}
+	// Uint16LE is a two-byte little-endian header, for payloads of up to
+	// 65535 bytes.
 	Uint16LE Header = uint16Header{order: binary.LittleEndian}
 )
 
@@ -67,6 +85,16 @@ func (h uint16Header) Decode(b []byte) (int, error) {
 
 const eagerAllocLimit = 64 * 1024
 
+// LengthPrefix returns a [Factory] for frames written as a length header
+// encoded by h, followed by the payload.
+//
+// Writing fails with [ErrRejected] when h cannot encode the length or
+// encodes it to other than h.Size() bytes. Reading returns the error of the
+// header read as is, such as io.EOF between frames, the error of h.Decode,
+// [ErrInvalidHeader] for a negative length, and io.ErrUnexpectedEOF when the
+// channel ends inside the payload. Payloads above 64 KiB are not allocated
+// in full before their bytes arrive. A nil header or one with a size below 1
+// makes the framer fail every call.
 func LengthPrefix(h Header) Factory {
 	return func(rw io.ReadWriter) Framer {
 		if h == nil {

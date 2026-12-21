@@ -9,8 +9,13 @@ import (
 	"time"
 )
 
+// DefaultTimeout is how long [Dial] waits to connect and finish the TLS
+// handshake, and how long a connection accepted by a TLS [Listener] has to
+// finish its handshake, unless [WithTimeout] or [WithHandshakeTimeout] say
+// otherwise.
 const DefaultTimeout = 10 * time.Second
 
+// Option configures [Dial] and [Dialer].
 type Option func(*dialConfig)
 
 type dialConfig struct {
@@ -19,6 +24,10 @@ type dialConfig struct {
 	timeout time.Duration
 }
 
+// WithTLS makes [Dial] use TLS, configured by opts. Without options the
+// server is verified against the system roots and the host of the address,
+// with TLS 1.2 as the minimum version. Using WithTLS more than once enables
+// TLS once and applies the options of every call, in order.
 func WithTLS(opts ...ClientTLSOption) Option {
 	return func(c *dialConfig) {
 		c.useTLS = true
@@ -26,10 +35,23 @@ func WithTLS(opts ...ClientTLSOption) Option {
 	}
 }
 
+// WithTimeout sets how long [Dial] may take to connect and, with TLS, to
+// finish the handshake. It defaults to [DefaultTimeout]. Zero or a negative
+// duration disables the timeout, leaving only the context. The timeout
+// only applies while dialing, not to the connection afterwards.
 func WithTimeout(d time.Duration) Option {
 	return func(c *dialConfig) { c.timeout = d }
 }
 
+// Dial connects to address, a "host:port" pair, over TCP and returns the
+// connection, ready to be used as a channel. With [WithTLS] the TLS
+// handshake is complete when Dial returns, and the connection is a
+// *tls.Conn.
+//
+// Dial fails when ctx ends, when the timeout passes (see [WithTimeout]),
+// when the connection or the handshake fails, or when the TLS options are
+// invalid; in the last case nothing is dialed and the errors of every
+// invalid option are joined. Dial is safe for concurrent use.
 func Dial(ctx context.Context, address string, opts ...Option) (net.Conn, error) {
 	cfg := dialConfig{timeout: DefaultTimeout}
 	for _, opt := range opts {
@@ -50,6 +72,11 @@ func Dial(ctx context.Context, address string, opts ...Option) (net.Conn, error)
 	return (&tls.Dialer{Config: tlsCfg}).DialContext(ctx, "tcp", address)
 }
 
+// Dialer returns a function that calls [Dial] with address and opts each
+// time it is called. It has the shape of ondari.Dialer, so it can be given
+// to ondari.Dial to open and reopen connections. The options are applied
+// again on every call, so files given to TLS options are read again on
+// every dial.
 func Dialer(address string, opts ...Option) func(context.Context) (io.ReadWriteCloser, error) {
 	return func(ctx context.Context) (io.ReadWriteCloser, error) {
 		conn, err := Dial(ctx, address, opts...)
@@ -60,6 +87,7 @@ func Dialer(address string, opts ...Option) func(context.Context) (io.ReadWriteC
 	}
 }
 
+// ListenOption configures [Listen].
 type ListenOption func(*listenConfig)
 
 type listenConfig struct {
@@ -68,6 +96,11 @@ type listenConfig struct {
 	handshake time.Duration
 }
 
+// WithServerTLS makes the [Listener] serve TLS, configured by opts. A
+// certificate is required (see [Certificate]). The minimum version is TLS
+// 1.2 unless [ServerMinVersion] says otherwise. Using WithServerTLS more
+// than once enables TLS once and applies the options of every call, in
+// order.
 func WithServerTLS(opts ...ServerTLSOption) ListenOption {
 	return func(c *listenConfig) {
 		c.useTLS = true
@@ -75,16 +108,29 @@ func WithServerTLS(opts ...ServerTLSOption) ListenOption {
 	}
 }
 
+// WithHandshakeTimeout sets how long a connection accepted by a TLS
+// [Listener] has to finish its handshake. It defaults to
+// [DefaultTimeout]. Zero or a negative duration disables the timeout. It
+// has no effect without [WithServerTLS].
 func WithHandshakeTimeout(d time.Duration) ListenOption {
 	return func(c *listenConfig) { c.handshake = d }
 }
 
+// Listener accepts TCP connections, with or without TLS. It satisfies the
+// acceptor expected by ondari.Serve. It is safe for concurrent use, and
+// [Listener.Close] unblocks a pending [Listener.Accept]. Create one with
+// [Listen].
 type Listener struct {
 	ln        net.Listener
 	tls       *tls.Config
 	handshake time.Duration
 }
 
+// Listen listens for TCP connections on address, such as ":1500" or
+// "127.0.0.1:0", using ctx only while setting up the listener. With
+// [WithServerTLS], the TLS options are checked before listening, and their
+// errors are returned joined, together with [ErrNoCertificate] or
+// [ErrNoClientCAs] when applicable.
 func Listen(ctx context.Context, address string, opts ...ListenOption) (*Listener, error) {
 	cfg := listenConfig{handshake: DefaultTimeout}
 	for _, opt := range opts {
@@ -105,6 +151,18 @@ func Listen(ctx context.Context, address string, opts ...ListenOption) (*Listene
 	return &Listener{ln: ln, tls: tlsCfg, handshake: cfg.handshake}, nil
 }
 
+// Accept waits for the next connection and returns it. Without TLS the
+// connection is a net.Conn.
+//
+// With TLS, Accept returns without waiting for the handshake, so a slow
+// client never holds back other connections. The handshake runs on the
+// first Read or Write of the connection and must finish within the
+// handshake timeout (see [WithHandshakeTimeout]); if it fails, that Read or
+// Write and every later one return its error. The returned value is a
+// net.Conn wrapping a *tls.Conn.
+//
+// After [Listener.Close], Accept returns an error that matches
+// [net.ErrClosed].
 func (l *Listener) Accept() (io.ReadWriteCloser, error) {
 	conn, err := l.ln.Accept()
 	if err != nil {
@@ -116,10 +174,14 @@ func (l *Listener) Accept() (io.ReadWriteCloser, error) {
 	return &serverConn{Conn: tls.Server(conn, l.tls), timeout: l.handshake}, nil
 }
 
+// Close stops listening and unblocks pending calls to [Listener.Accept].
+// Connections already accepted are not closed.
 func (l *Listener) Close() error {
 	return l.ln.Close()
 }
 
+// Addr returns the address the listener is bound to, which reveals the
+// port chosen when listening on port 0.
 func (l *Listener) Addr() net.Addr {
 	return l.ln.Addr()
 }

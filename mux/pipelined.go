@@ -9,8 +9,27 @@ import (
 	"github.com/mniak/ondari/framing"
 )
 
+// ErrUnexpectedResponse is wrapped, with [ErrBroken], by the error of a
+// [Pipelined] requester that read a response while no request was waiting
+// for one.
 var ErrUnexpectedResponse = errors.New("mux: response without a pending request")
 
+// Pipelined returns a strategy that writes requests without waiting for
+// earlier responses and matches responses to requests by order. The peer
+// must answer in the order it received the requests.
+//
+// The requester keeps at most window requests in flight; zero or negative
+// means no limit. A caller waits for a free slot until its context ends,
+// and then gets [ErrNotSent]. Requests are written one at a time. When a
+// caller gives up after its request was written, the requester keeps the
+// channel and discards the late response when it arrives; the slot stays
+// taken until then. A read error, a write error or an unexpected response
+// breaks the requester, closes the channel and fails every waiting
+// request with [ErrNoResponse]. Close always returns nil.
+//
+// The responder reads requests, runs the handler for each one in its own
+// goroutine and writes the responses in the order the requests arrived.
+// [Link.MaxInFlight] limits how many handlers run at once.
 func Pipelined(window int) Strategy {
 	return pipelined{window: window}
 }

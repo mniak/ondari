@@ -8,13 +8,19 @@ import (
 	"sync"
 )
 
+// Direction tells an [Observer] whether a frame was read or written.
 type Direction int
 
 const (
+	// Inbound marks a frame read from the channel.
 	Inbound Direction = iota + 1
+	// Outbound marks a frame written to the channel.
+
 	Outbound
 )
 
+// String returns "in" for [Inbound], "out" for [Outbound], and
+// "Direction(n)" otherwise.
 func (d Direction) String() string {
 	switch d {
 	case Inbound:
@@ -26,8 +32,16 @@ func (d Direction) String() string {
 	}
 }
 
+// Observer is called with every frame read or written successfully. The frame
+// is a copy owned by the observer. An Observer may be called concurrently,
+// once for a read and once for a write, and blocks the framer while it runs.
 type Observer func(dir Direction, frame []byte)
 
+// Observe returns a [Factory] that wraps the framers of f and calls each
+// observer, in order, after every successful ReadFrame and WriteFrame. Frames
+// that fail are not reported. Frames are reported as seen by the caller of
+// the framer, that is the payload without the boundaries added by f. Without
+// observers, Observe returns f itself.
 func Observe(f Factory, observers ...Observer) Factory {
 	if len(observers) == 0 {
 		return f
@@ -69,6 +83,9 @@ func (o *observed) notify(dir Direction, frame []byte) {
 	}
 }
 
+// Dump returns an [Observer] that writes every frame to w as a hex dump,
+// preceded by "<<" for inbound frames or ">>" for outbound frames and the
+// frame length. It is safe for concurrent use, and write errors are ignored.
 func Dump(w io.Writer) Observer {
 	var mu sync.Mutex
 	return func(dir Direction, frame []byte) {

@@ -11,14 +11,39 @@ import (
 	"strconv"
 )
 
+// CertificateCheck is the outcome of a server certificate check, passed to
+// the function given to [InspectServerCertificate].
+//
+// It implements [slog.LogValuer], so it can be logged directly to learn why
+// a certificate is rejected.
 type CertificateCheck struct {
-	ServerName   string
+	// ServerName is the name the certificate was checked against: the one
+	// given to [ServerName], or else the host of the address.
+	ServerName string
+	// Certificates are the certificates the server presented, leaf first.
 	Certificates []*x509.Certificate
-	Verified     bool
-	Skipped      bool
-	Err          error
+	// Verified reports whether the certificate passed verification.
+	Verified bool
+	// Skipped reports whether verification was skipped by [SkipVerify].
+	Skipped bool
+	// Err is the verification error, nil when the certificate was verified
+	// or verification was skipped. It is a *tls.CertificateVerificationError.
+	Err error
 }
 
+// InspectServerCertificate calls fn with a [CertificateCheck] on every TLS
+// handshake, after the server certificate has been checked and whether or
+// not it passed, so the reason of a failure can be logged. A nil fn is
+// reported as an error by [Dial].
+//
+// With an inspector, the package verifies the certificate itself, with the
+// same rules as the standard handshake: the chain is checked against the
+// trust sources or the system roots, the name against the server name, and
+// the leaf must allow server authentication. The handshake fails when
+// verification fails, after fn returns.
+//
+// fn runs during the handshake, in the goroutine that dials. When a
+// [Dialer] is shared, it may be called from several goroutines at once.
 func InspectServerCertificate(fn func(CertificateCheck)) ClientTLSOption {
 	return func(c *clientTLS) {
 		if fn == nil {
@@ -77,6 +102,11 @@ func hostOf(address string) string {
 	return host
 }
 
+// LogValue implements [slog.LogValuer]. It returns a group with the server
+// name, whether the certificate was verified or skipped, the error if any,
+// and every certificate of the chain with its subject, issuer, DNS names,
+// IP addresses, validity, serial, whether it is a CA, extended key usages
+// and SHA-256 fingerprint.
 func (c CertificateCheck) LogValue() slog.Value {
 	attrs := []slog.Attr{
 		slog.String("server_name", c.ServerName),

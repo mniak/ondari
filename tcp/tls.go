@@ -8,14 +8,30 @@ import (
 	"os"
 )
 
+// Errors returned by [Dial], [Dialer] and [Listen] when the TLS options
+// are invalid. They may be joined with other option errors, so test for
+// them with [errors.Is].
 var (
-	ErrConflictingTrust    = errors.New("tcp: skip verify cannot be combined with a trust chain")
-	ErrNoCertificate       = errors.New("tcp: server TLS needs a certificate")
-	ErrNoClientCAs         = errors.New("tcp: requiring client certificates needs client CAs")
-	ErrNoValidCerts        = errors.New("tcp: no valid certificate found")
+	// ErrConflictingTrust means [SkipVerify] was combined with a trust
+	// source such as [TrustPEM].
+	ErrConflictingTrust = errors.New("tcp: skip verify cannot be combined with a trust chain")
+	// ErrNoCertificate means [WithServerTLS] was given no server
+	// certificate.
+	ErrNoCertificate = errors.New("tcp: server TLS needs a certificate")
+	// ErrNoClientCAs means [RequireClientCert] was given without
+	// [ClientCAsPEM] or [ClientCAsFiles].
+	ErrNoClientCAs = errors.New("tcp: requiring client certificates needs client CAs")
+	// ErrNoValidCerts means PEM data or a file given as a trust source or
+	// as client CAs contained no valid certificate.
+	ErrNoValidCerts = errors.New("tcp: no valid certificate found")
+	// ErrMultipleClientCerts means more than one client certificate was
+	// given.
 	ErrMultipleClientCerts = errors.New("tcp: more than one client certificate given")
 )
 
+// ClientTLSOption configures the client side of TLS, for [WithTLS].
+// Errors in the options, such as a file that cannot be read, are reported
+// by [Dial], joined together.
 type ClientTLSOption func(*clientTLS)
 
 type clientTLS struct {
@@ -35,10 +51,19 @@ func (c *clientTLS) trust() *x509.CertPool {
 	return c.roots
 }
 
+// SkipVerify accepts any server certificate, without checking its chain or
+// its name. It cannot be combined with a trust source, which makes [Dial]
+// fail with [ErrConflictingTrust]. With [InspectServerCertificate], the
+// inspector still sees the certificates, with Skipped set.
 func SkipVerify() ClientTLSOption {
 	return func(c *clientTLS) { c.skipVerify = true }
 }
 
+// TrustPEM verifies the server against the certificates in the given PEM
+// data instead of the system roots. Any certificate in them is trusted,
+// whether a root or an intermediate. Several sources add up. Each
+// argument without a valid certificate is reported as
+// [ErrNoValidCerts].
 func TrustPEM(pemData ...[]byte) ClientTLSOption {
 	return func(c *clientTLS) {
 		for i, data := range pemData {
@@ -49,6 +74,10 @@ func TrustPEM(pemData ...[]byte) ClientTLSOption {
 	}
 }
 
+// TrustFiles is like [TrustPEM], with the PEM data read from the files at
+// paths when dialing. A file that cannot be read or holds no valid
+// certificate is reported as an error; the latter matches
+// [ErrNoValidCerts].
 func TrustFiles(paths ...string) ClientTLSOption {
 	return func(c *clientTLS) {
 		for _, path := range paths {
@@ -64,6 +93,10 @@ func TrustFiles(paths ...string) ClientTLSOption {
 	}
 }
 
+// TrustPool verifies the server against the certificates in pool instead
+// of the system roots. The pool is copied, so later changes to it have no
+// effect. A nil pool is an error, and so is TrustPool after another trust
+// source; sources given after it add to the copy.
 func TrustPool(pool *x509.CertPool) ClientTLSOption {
 	return func(c *clientTLS) {
 		if pool == nil {
@@ -78,18 +111,30 @@ func TrustPool(pool *x509.CertPool) ClientTLSOption {
 	}
 }
 
+// ServerName verifies the server certificate against name and sends name
+// as SNI, instead of the host of the address. Use it when the address
+// differs from the name in the certificate, such as behind a proxy or when
+// dialing an IP address.
 func ServerName(name string) ClientTLSOption {
 	return func(c *clientTLS) { c.serverName = name }
 }
 
+// ClientCertificate presents cert to the server, for mutual TLS. Only one
+// client certificate may be given; another one is reported as
+// [ErrMultipleClientCerts].
 func ClientCertificate(cert tls.Certificate) ClientTLSOption {
 	return func(c *clientTLS) { c.setCert(cert, nil) }
 }
 
+// ClientCertificatePEM is like [ClientCertificate], with the certificate
+// chain and private key parsed from PEM data. Invalid data is reported as
+// an error.
 func ClientCertificatePEM(certPEM, keyPEM []byte) ClientTLSOption {
 	return func(c *clientTLS) { c.setCert(tls.X509KeyPair(certPEM, keyPEM)) }
 }
 
+// ClientCertificateFiles is like [ClientCertificatePEM], with the PEM data
+// read from certFile and keyFile when dialing.
 func ClientCertificateFiles(certFile, keyFile string) ClientTLSOption {
 	return func(c *clientTLS) { c.setCert(tls.LoadX509KeyPair(certFile, keyFile)) }
 }
@@ -106,6 +151,9 @@ func (c *clientTLS) setCert(cert tls.Certificate, err error) {
 	c.cert = &cert
 }
 
+// MinVersion sets the lowest TLS version accepted, such as
+// [tls.VersionTLS13]. It defaults to [tls.VersionTLS12]; zero keeps the
+// default.
 func MinVersion(v uint16) ClientTLSOption {
 	return func(c *clientTLS) { c.minVersion = v }
 }
@@ -140,6 +188,9 @@ func buildClientTLS(opts []ClientTLSOption, address string) (*tls.Config, error)
 	return cfg, nil
 }
 
+// ServerTLSOption configures the server side of TLS, for [WithServerTLS].
+// Errors in the options, such as a file that cannot be read, are reported
+// by [Listen], joined together.
 type ServerTLSOption func(*serverTLS)
 
 type serverTLS struct {
@@ -150,14 +201,21 @@ type serverTLS struct {
 	errs        []error
 }
 
+// Certificate adds cert to the certificates the server presents. With
+// several certificates, crypto/tls picks one for each client, based on
+// the name the client asks for.
 func Certificate(cert tls.Certificate) ServerTLSOption {
 	return func(s *serverTLS) { s.certs = append(s.certs, cert) }
 }
 
+// CertificatePEM is like [Certificate], with the certificate chain and
+// private key parsed from PEM data. Invalid data is reported as an error.
 func CertificatePEM(certPEM, keyPEM []byte) ServerTLSOption {
 	return func(s *serverTLS) { s.addCert(tls.X509KeyPair(certPEM, keyPEM)) }
 }
 
+// CertificateFiles is like [CertificatePEM], with the PEM data read from
+// certFile and keyFile when [Listen] is called.
 func CertificateFiles(certFile, keyFile string) ServerTLSOption {
 	return func(s *serverTLS) { s.addCert(tls.LoadX509KeyPair(certFile, keyFile)) }
 }
@@ -177,6 +235,11 @@ func (s *serverTLS) pool() *x509.CertPool {
 	return s.clientCAs
 }
 
+// ClientCAsPEM verifies client certificates against the certificates in
+// the given PEM data. Without [RequireClientCert], clients may connect
+// without a certificate, but one they present must verify. Several sources
+// add up. PEM data without a valid certificate is reported as
+// [ErrNoValidCerts].
 func ClientCAsPEM(pemData ...[]byte) ServerTLSOption {
 	return func(s *serverTLS) {
 		for i, data := range pemData {
@@ -187,6 +250,8 @@ func ClientCAsPEM(pemData ...[]byte) ServerTLSOption {
 	}
 }
 
+// ClientCAsFiles is like [ClientCAsPEM], with the PEM data read from the
+// files at paths when [Listen] is called.
 func ClientCAsFiles(paths ...string) ServerTLSOption {
 	return func(s *serverTLS) {
 		for _, path := range paths {
@@ -202,10 +267,16 @@ func ClientCAsFiles(paths ...string) ServerTLSOption {
 	}
 }
 
+// RequireClientCert makes the server refuse clients that do not present a
+// valid certificate. It needs client CAs, from [ClientCAsPEM] or
+// [ClientCAsFiles]; without them [Listen] fails with [ErrNoClientCAs].
 func RequireClientCert() ServerTLSOption {
 	return func(s *serverTLS) { s.requireCert = true }
 }
 
+// ServerMinVersion sets the lowest TLS version the server accepts, such as
+// [tls.VersionTLS13]. It defaults to [tls.VersionTLS12]; zero keeps the
+// default.
 func ServerMinVersion(v uint16) ServerTLSOption {
 	return func(s *serverTLS) { s.minVersion = v }
 }

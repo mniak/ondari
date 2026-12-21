@@ -9,6 +9,19 @@ import (
 	"github.com/mniak/ondari/mux"
 )
 
+// ServeConn answers requests read from channel with handler until the channel
+// breaks or ctx ends, and closes channel before returning. Handlers may run
+// concurrently, depending on the mux strategy.
+//
+// When the handler fails or panics, the [ErrorResponder] from
+// [WithErrorResponder] answers instead; without one, the error is logged and
+// ends the channel and ServeConn returns it. Panics are recovered and reported
+// as [ErrHandlerPanicked].
+//
+// ServeConn returns the error of ctx when ctx ended, [ErrIdle] when the channel
+// was closed by [WithIdleTimeout], and otherwise the error that ended the
+// channel. It fails at once if channel or handler is nil, if [WithFraming] or
+// [WithMux] were given nil, or if the mux strategy refuses the channel.
 func ServeConn(ctx context.Context, channel io.ReadWriteCloser, handler Handler, opts ...ServeOption) error {
 	if channel == nil {
 		return errors.New("ondari: nil channel")
@@ -52,6 +65,9 @@ func (s *serveSettings) serve(ctx context.Context, responder mux.Responder, chan
 	return err
 }
 
+// ErrHandlerPanicked replaces the error of a handler that panicked. It does
+// not carry the panic value, so replying with its text leaks nothing; the
+// value and stack trace go to the logger from [WithLogger].
 var ErrHandlerPanicked = errors.New("ondari: handler panicked")
 
 func (s *serveSettings) call(h Handler, ctx context.Context, request []byte) (response []byte, err error) {

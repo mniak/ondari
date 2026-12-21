@@ -9,11 +9,38 @@ import (
 	"github.com/mniak/ondari/framing"
 )
 
+// Tagger decides where a correlation id is placed in a frame. A Tagger is
+// shared by every link of the strategy that holds it, so it must be safe
+// for concurrent use.
 type Tagger interface {
+	// Wrap returns the frame that carries id and payload. An error makes
+	// the request fail with [ErrNotSent] on the requester side, and stops
+	// [Responder.Serve] on the responder side.
 	Wrap(id string, payload []byte) ([]byte, error)
+
+	// Unwrap splits frame into its id and payload. Frames that fail to
+	// unwrap are logged to [Link.Logger] and dropped, on both sides.
 	Unwrap(frame []byte) (id string, payload []byte, err error)
 }
 
+// Tagged returns a strategy that correlates messages by an id carried in
+// each frame. The tagger places the id, and ids creates one allocator per
+// requester. If either is nil, the strategy's Requester and Responder
+// methods return an error, and Requester also fails if ids returns nil.
+//
+// The requester has no limit on requests in flight other than the
+// allocator's. Requests are written one at a time, and responses may
+// arrive in any order. A response whose id has no waiting request, for
+// example the late response of a request that gave up, is logged and
+// dropped. When a caller gives up after its request was written, the
+// requester keeps the channel and abandons the id with [IDs.Abandon]. A
+// request that was never written releases its id. A read or write error
+// breaks the requester, closes the channel and fails every waiting request
+// with [ErrNoResponse]. Close always returns nil.
+//
+// The responder runs the handler for each request in its own goroutine and
+// writes each response, wrapped with the id of its request, as soon as it
+// is ready. [Link.MaxInFlight] limits how many handlers run at once.
 func Tagged(t Tagger, ids IDFactory) Strategy {
 	if t == nil {
 		return invalid{fmt.Errorf("mux: tagged strategy without a tagger")}

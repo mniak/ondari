@@ -8,11 +8,27 @@ import (
 	"time"
 )
 
+// Acceptor hands over channels to [Serve]. Close must unblock a pending
+// Accept. An Accept error with a Temporary method that returns true is retried
+// after a growing delay; any other error ends [Serve].
+// [*github.com/mniak/ondari/channel.Listener] and tcp.Listener implement it.
 type Acceptor interface {
 	Accept() (io.ReadWriteCloser, error)
 	Close() error
 }
 
+// Serve accepts channels from acceptor and serves each one in its own
+// goroutine with handler, as [ServeConn] would, until ctx ends or Accept fails
+// with an error that is not temporary.
+//
+// Serve always closes acceptor before returning, and closes every channel it
+// accepted. It waits for the goroutines serving them to finish, so handlers
+// should return when their context ends. When ctx ends, Serve returns the
+// error of ctx; otherwise it returns the error from Accept.
+//
+// It fails at once if acceptor or handler is nil, if [WithFraming] or
+// [WithMux] were given nil, or if the mux strategy refuses to serve. Errors of
+// single channels are logged and do not end Serve.
 func Serve(ctx context.Context, acceptor Acceptor, handler Handler, opts ...ServeOption) error {
 	if acceptor == nil {
 		return errors.New("ondari: nil acceptor")

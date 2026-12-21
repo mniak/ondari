@@ -10,19 +10,33 @@ import (
 	"github.com/mniak/ondari/mux"
 )
 
+// Handler answers a request with a response. It is an alias of
+// [mux.Handler]. Handlers given to [Serve] and [ServeConn] must be safe for
+// concurrent calls and should return when ctx ends. An error returned by a
+// handler goes to the [ErrorResponder], if any; otherwise it ends the channel
+// the request came from.
 type Handler = mux.Handler
 
+// ErrorResponder turns a handler error into a response for the peer. err is
+// the error returned by the handler, after middleware, or [ErrHandlerPanicked]
+// if it panicked. See [WithErrorResponder].
 type ErrorResponder func(ctx context.Context, request []byte, err error) []byte
 
+// Option configures both clients and servers, and can be passed wherever a
+// [ClientOption] or a [ServeOption] is expected.
 type Option interface {
 	ClientOption
 	ServeOption
 }
 
+// ClientOption configures a client created by [NewClient] or [Dial]. Every
+// [Option] is a ClientOption.
 type ClientOption interface {
 	applyClient(*clientSettings)
 }
 
+// ServeOption configures [Serve] and [ServeConn]. Every [Option] is a
+// ServeOption.
 type ServeOption interface {
 	applyServe(*serveSettings)
 }
@@ -109,30 +123,55 @@ type serveOption func(*serveSettings)
 
 func (o serveOption) applyServe(s *serveSettings) { o(s) }
 
+// WithFraming sets how messages are delimited on the channel. The default is
+// [framing.Raw] with a zero buffer size. A nil factory makes [NewClient],
+// [Dial], [Serve] and [ServeConn] fail.
 func WithFraming(f framing.Factory) Option {
 	return sharedOption(func(s *settings) { s.framing = f })
 }
 
+// WithMux sets how responses are matched to requests. The default is
+// [mux.Sequential]. A nil strategy makes [NewClient], [Dial], [Serve] and
+// [ServeConn] fail.
 func WithMux(m mux.Strategy) Option {
 	return sharedOption(func(s *settings) { s.mux = m })
 }
 
+// WithLogger sets the logger for connection events, failures and recovered
+// panics. By default, and when l is nil, nothing is logged.
 func WithLogger(l *slog.Logger) Option {
 	return sharedOption(func(s *settings) { s.logger = l })
 }
 
+// WithObserver adds observers that receive every frame read or written, in
+// both directions, ids included. Repeated uses add up. Observers must be safe
+// for concurrent calls and return quickly.
 func WithObserver(observers ...framing.Observer) Option {
 	return sharedOption(func(s *settings) { s.observers = append(s.observers, observers...) })
 }
 
+// WithRequestTimeout limits every [Client.Do] call to d, in addition to the
+// deadline of its context. Zero or a negative d, the default, sets no limit.
 func WithRequestTimeout(d time.Duration) ClientOption {
 	return clientOption(func(s *clientSettings) { s.requestTimeout = d })
 }
 
+// WithIdleTimeout closes a channel that had no request in flight for d. Zero
+// or a negative d, the default, disables it.
+//
+// On a client, the clock starts when the channel opens and stops while any
+// request is in flight. Afterwards requests fail with [ErrIdle]; with
+// [WithReconnect], the next request opens a new channel without waiting for
+// the backoff. On a server, it applies to each channel on its own, between
+// handler calls, and [ServeConn] returns [ErrIdle].
 func WithIdleTimeout(d time.Duration) Option {
 	return sharedOption(func(s *settings) { s.idle = d })
 }
 
+// WithReconnect makes a client from [Dial] replace a broken or idle channel on
+// the next request. After a failed dial, requests fail with [ErrUnavailable]
+// until the delay given by b ends; a nil b dials again on every request.
+// [NewClient] fails with [ErrNeedsDialer] when given this option.
 func WithReconnect(b Backoff) ClientOption {
 	return clientOption(func(s *clientSettings) {
 		s.reconnect = true
@@ -140,10 +179,17 @@ func WithReconnect(b Backoff) ClientOption {
 	})
 }
 
+// WithMaxConcurrentHandlers limits how many handlers run at once on each
+// channel; once n run, the channel stops being read until one returns. Zero,
+// the default, sets no limit. How the limit is applied is up to the mux
+// strategy.
 func WithMaxConcurrentHandlers(n int) ServeOption {
 	return serveOption(func(s *serveSettings) { s.maxHandlers = n })
 }
 
+// WithErrorResponder sends the response returned by r to the peer whenever a
+// handler fails or panics, instead of ending the channel. Without it, a handler
+// error is logged and ends the channel it came from.
 func WithErrorResponder(r ErrorResponder) ServeOption {
 	return serveOption(func(s *serveSettings) { s.errorResponder = r })
 }
@@ -162,6 +208,9 @@ func (o options) applyServe(s *serveSettings) {
 	}
 }
 
+// Options groups opts into a single [Option], applied in order, so that one
+// value can describe a protocol for both clients and servers. Options can be
+// nested, and later options override earlier ones.
 func Options(opts ...Option) Option {
 	return options(append([]Option(nil), opts...))
 }

@@ -8,18 +8,45 @@ import (
 	"time"
 )
 
+// ErrIDInUse is returned by tagged requesters, wrapped with [ErrNotSent],
+// when the [IDs] allocator hands out an id that belongs to a request still
+// waiting for its response.
 var ErrIDInUse = errors.New("mux: id allocator returned an id already in use")
 
+// IDs allocates the correlation ids of one tagged requester. One allocator
+// serves every request of its requester, so implementations must be safe
+// for concurrent use.
 type IDs interface {
+	// Acquire returns an id that is not in use. It returns
+	// [ErrTooManyInFlight] when no id is free; the requester reports any
+	// error as [ErrNotSent].
 	Acquire() (string, error)
+
+	// Release makes id available again. It is called when the response
+	// to id arrives, when the request was never written, and when a late
+	// response arrives for an abandoned id.
 	Release(id string)
+
+	// Abandon is called when the request using id gave up after it may
+	// have been written, so a late response may still arrive. The
+	// allocator decides when id can be used again. If the late response
+	// arrives, Release follows.
 	Abandon(id string)
 }
 
+// IDFactory creates a fresh [IDs] allocator. A tagged strategy calls it
+// once per requester; responders do not allocate ids.
 type IDFactory func() IDs
 
 const idAttempts = 16
 
+// SequentialIDs returns a factory of allocators that hand out the values of
+// a counter, encoded as size bytes in big-endian order. The counter starts
+// at 1 and wraps around, skipping ids still in use; after 16 busy ids in a
+// row, Acquire returns [ErrTooManyInFlight]. Abandon releases the id at
+// once, since the counter only reaches it again after a full cycle.
+// Acquire fails if size is less than 1. The allocators are safe for
+// concurrent use.
 func SequentialIDs(size int) IDFactory {
 	return func() IDs {
 		return &sequentialIDs{size: size, inFlight: make(map[string]struct{})}
@@ -66,6 +93,13 @@ func (s *sequentialIDs) Abandon(id string) {
 	s.Release(id)
 }
 
+// RandomIDs returns a factory of allocators that hand out size random bytes
+// read from crypto/rand. Ids in use are never handed out twice; after 16
+// draws that are all in use, Acquire returns [ErrTooManyInFlight]. Abandon
+// keeps the id reserved until Release is called for it, that is until its
+// late response arrives, since a random draw could repeat it at any time.
+// Acquire fails if size is less than 1 or if reading random bytes fails.
+// The allocators are safe for concurrent use.
 func RandomIDs(size int) IDFactory {
 	return func() IDs {
 		return &randomIDs{size: size, reserved: make(map[string]struct{})}
@@ -106,6 +140,13 @@ func (r *randomIDs) Release(id string) {
 
 func (r *randomIDs) Abandon(string) {}
 
+// Quarantine returns a factory of allocators that wrap the allocators of
+// ids. Acquire is passed through. Abandon does not reach the wrapped
+// allocator; instead the id is released to it after d, or earlier if
+// Release is called because the late response arrived. Abandoning an id
+// already in quarantine does not restart its timer. If ids is nil, Acquire
+// returns an error. The allocators are safe for concurrent use if the
+// wrapped ones are.
 func Quarantine(ids IDFactory, d time.Duration) IDFactory {
 	return func() IDs {
 		var inner IDs
