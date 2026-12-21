@@ -49,7 +49,7 @@ func startServer(t *testing.T, opts ...tcp.ListenOption) string {
 
 func connect(t *testing.T, address string, opts ...tcp.Option) (*ondari.Client, error) {
 	t.Helper()
-	conn, err := tcp.Dial(context.Background(), address, opts...)
+	conn, err := dialConn(context.Background(), address, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func TestTLSServerNameIsSentToTheServer(t *testing.T) {
 		}}).Handshake()
 	}()
 
-	conn, err := tcp.Dial(context.Background(), raw.Addr().String(), tcp.WithTLS(tcp.TrustPEM(pki.CAPEM), tcp.ServerName("backend.internal")))
+	conn, err := dialConn(context.Background(), raw.Addr().String(), tcp.WithTLS(tcp.TrustPEM(pki.CAPEM), tcp.ServerName("backend.internal")))
 	require.NoError(t, err)
 	defer conn.Close()
 
@@ -253,12 +253,12 @@ func TestTLSVersions(t *testing.T) {
 	server := serverPair(t, pki)
 	address := startServer(t, tcp.WithServerTLS(tcp.CertificatePEM(server.CertPEM, server.KeyPEM), tcp.ServerMinVersion(tls.VersionTLS13)))
 
-	conn, err := tcp.Dial(context.Background(), address, tcp.WithTLS(tcp.TrustPEM(pki.CAPEM)))
+	conn, err := dialConn(context.Background(), address, tcp.WithTLS(tcp.TrustPEM(pki.CAPEM)))
 	require.NoError(t, err)
 	defer conn.Close()
 	assert.Equal(t, uint16(tls.VersionTLS13), conn.(*tls.Conn).ConnectionState().Version)
 
-	conn, err = tcp.Dial(context.Background(), address, tcp.WithTLS(tcp.TrustPEM(pki.CAPEM), tcp.MinVersion(tls.VersionTLS13)))
+	conn, err = dialConn(context.Background(), address, tcp.WithTLS(tcp.TrustPEM(pki.CAPEM), tcp.MinVersion(tls.VersionTLS13)))
 	require.NoError(t, err)
 	conn.Close()
 }
@@ -283,7 +283,7 @@ func TestClientTLSOptionErrors(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := tcp.Dial(context.Background(), address, tcp.WithTLS(tt.opts...))
+			_, err := dialConn(context.Background(), address, tcp.WithTLS(tt.opts...))
 			require.Error(t, err)
 			if tt.want != nil {
 				assert.ErrorIs(t, err, tt.want)
@@ -359,7 +359,7 @@ func TestDialTimeoutCoversTheHandshake(t *testing.T) {
 	address := silentServer(t)
 
 	start := time.Now()
-	_, err := tcp.Dial(context.Background(), address, tcp.WithTLS(tcp.SkipVerify()), tcp.WithTimeout(100*time.Millisecond))
+	_, err := dialConn(context.Background(), address, tcp.WithTLS(tcp.SkipVerify()), tcp.WithTimeout(100*time.Millisecond))
 
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), 3*time.Second)
@@ -374,7 +374,7 @@ func TestDialWithoutTimeoutFollowsTheContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
-	_, err := tcp.Dial(ctx, address, tcp.WithTLS(tcp.SkipVerify()), tcp.WithTimeout(0))
+	_, err := dialConn(ctx, address, tcp.WithTLS(tcp.SkipVerify()), tcp.WithTimeout(0))
 
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
@@ -385,7 +385,7 @@ func TestDialRefused(t *testing.T) {
 	address := raw.Addr().String()
 	raw.Close()
 
-	_, err = tcp.Dial(context.Background(), address)
+	_, err = dialConn(context.Background(), address)
 
 	assert.Error(t, err)
 }
@@ -468,7 +468,7 @@ func TestRequestTimeoutOverTCPUsesDeadlines(t *testing.T) {
 		<-done
 	}()
 
-	conn, err := tcp.Dial(context.Background(), ln.Addr().String())
+	conn, err := dialConn(context.Background(), ln.Addr().String())
 	require.NoError(t, err)
 	c, err := ondari.NewClient(conn, ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithRequestTimeout(100*time.Millisecond))
 	require.NoError(t, err)
@@ -547,4 +547,12 @@ func TestDialerFailure(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Nil(t, conn)
+}
+
+func dialConn(ctx context.Context, address string, opts ...tcp.Option) (net.Conn, error) {
+	conn, err := tcp.NewDialer(address, opts...).Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return conn.(net.Conn), nil
 }

@@ -236,6 +236,6 @@ func TestInspectionLogsEveryCertificateOfTheChain(t *testing.T) {
 
 func TestNilInspectorIsRejected(t *testing.T) {
 	address := startServer(t)
-	_, err := tcp.Dial(context.Background(), address, tcp.WithTLS(tcp.InspectServerCertificate(nil)))
+	_, err := dialConn(context.Background(), address, tcp.WithTLS(tcp.InspectServerCertificate(nil)))
 	assert.Error(t, err)
 }

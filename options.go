@@ -228,3 +228,33 @@ func (o options) applyServe(s *serveSettings) {
 func Options(opts ...Option) Option {
 	return options(append([]Option(nil), opts...))
 }
+
+type clientOptions []ClientOption
+
+func (o clientOptions) applyClient(s *clientSettings) {
+	for _, opt := range o {
+		opt.applyClient(s)
+	}
+}
+
+// ClientOptions groups opts into a single [ClientOption], applied in order.
+// It joins a protocol from [Options] with options that only clients take,
+// such as [WithReconnect], where a single ClientOption is expected.
+func ClientOptions(opts ...ClientOption) ClientOption {
+	return clientOptions(append([]ClientOption(nil), opts...))
+}
+
+type serveOptions []ServeOption
+
+func (o serveOptions) applyServe(s *serveSettings) {
+	for _, opt := range o {
+		opt.applyServe(s)
+	}
+}
+
+// ServeOptions groups opts into a single [ServeOption], applied in order. It
+// joins a protocol from [Options] with options that only servers take, such
+// as [WithErrorResponder], where a single ServeOption is expected.
+func ServeOptions(opts ...ServeOption) ServeOption {
+	return serveOptions(append([]ServeOption(nil), opts...))
+}

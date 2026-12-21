@@ -7,15 +7,17 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/mniak/ondari"
 )
 
-// DefaultTimeout is how long [Dial] waits to connect and finish the TLS
+// DefaultTimeout is how long [Dial] and [Dialer] wait to connect and finish the TLS
 // handshake, and how long a connection accepted by a TLS [Listener] has to
 // finish its handshake, unless [WithTimeout] or [WithHandshakeTimeout] say
 // otherwise.
 const DefaultTimeout = 10 * time.Second
 
-// Option configures [Dial] and [Dialer].
+// Option configures [Dial] and [Dialer]: how each TCP connection is opened.
 type Option func(*dialConfig)
 
 type dialConfig struct {
@@ -24,7 +26,7 @@ type dialConfig struct {
 	timeout time.Duration
 }
 
-// WithTLS makes [Dial] use TLS, configured by opts. Without options the
+// WithTLS makes [Dial] and [Dialer] use TLS, configured by opts. Without options the
 // server is verified against the system roots and the host of the address,
 // with TLS 1.2 as the minimum version. Using WithTLS more than once enables
 // TLS once and applies the options of every call, in order.
@@ -35,7 +37,7 @@ func WithTLS(opts ...ClientTLSOption) Option {
 	}
 }
 
-// WithTimeout sets how long [Dial] may take to connect and, with TLS, to
+// WithTimeout sets how long each dial may take to connect and, with TLS, to
 // finish the handshake. It defaults to [DefaultTimeout]. Zero or a negative
 // duration disables the timeout, leaving only the context. The timeout
 // only applies while dialing, not to the connection afterwards.
@@ -43,16 +45,33 @@ func WithTimeout(d time.Duration) Option {
 	return func(c *dialConfig) { c.timeout = d }
 }
 
-// Dial connects to address, a "host:port" pair, over TCP and returns the
-// connection, ready to be used as a channel. With [WithTLS] the TLS
-// handshake is complete when Dial returns, and the connection is a
-// *tls.Conn.
+// Dial connects to address, a "host:port" pair, and returns a client that
+// speaks protocol over the connection. protocol holds the client options,
+// combined with ondari.ClientOptions when there are several; nil means the
+// defaults of ondari.NewClient. opts configure the TCP connection.
 //
-// Dial fails when ctx ends, when the timeout passes (see [WithTimeout]),
-// when the connection or the handshake fails, or when the TLS options are
-// invalid; in the last case nothing is dialed and the errors of every
-// invalid option are joined. Dial is safe for concurrent use.
-func Dial(ctx context.Context, address string, opts ...Option) (net.Conn, error) {
+// Dial is ondari.Dial with a [Dialer], so ondari.WithReconnect in protocol
+// makes the client dial address again, with opts, when the connection
+// breaks. Dial fails like ondari.Dial does: when the first connection
+// cannot be made (see [Dialer.Dial]) or the protocol is invalid.
+func Dial(ctx context.Context, address string, protocol ondari.ClientOption, opts ...Option) (*ondari.Client, error) {
+	return ondari.Dial(ctx, NewDialer(address, opts...), clientOptions(protocol)...)
+}
+
+// DialTLS is [Dial] over TLS, configured by tlsOpts, with the default
+// timeout. It is the same as Dial with [WithTLS](tlsOpts...).
+func DialTLS(ctx context.Context, address string, protocol ondari.ClientOption, tlsOpts ...ClientTLSOption) (*ondari.Client, error) {
+	return Dial(ctx, address, protocol, WithTLS(tlsOpts...))
+}
+
+func clientOptions(protocol ondari.ClientOption) []ondari.ClientOption {
+	if protocol == nil {
+		return nil
+	}
+	return []ondari.ClientOption{protocol}
+}
+
+func dial(ctx context.Context, address string, opts ...Option) (net.Conn, error) {
 	cfg := dialConfig{timeout: DefaultTimeout}
 	for _, opt := range opts {
 		opt(&cfg)
@@ -72,8 +91,7 @@ func Dial(ctx context.Context, address string, opts ...Option) (net.Conn, error)
 	return (&tls.Dialer{Config: tlsCfg}).DialContext(ctx, "tcp", address)
 }
 
-// Dialer opens TCP connections to Address with Options, calling [Dial] each
-// time. It implements ondari.Dialer, so it can be given to ondari.Dial to open
+// Dialer opens TCP connections to Address with Options. It implements ondari.Dialer, so it can be given to ondari.Dial to open
 // and reopen connections. The options are applied again on every dial, so
 // files given to TLS options are read again each time. A Dialer is safe for
 // concurrent use as long as its fields are not changed.
@@ -87,10 +105,17 @@ func NewDialer(address string, opts ...Option) *Dialer {
 	return &Dialer{Address: address, Options: opts}
 }
 
-// Dial calls [Dial] with the address and options of d. It returns either a
-// connection or an error, never a nil connection without an error.
+// Dial connects to the address of d over TCP and returns the connection, a
+// net.Conn, ready to be used as a channel. With [WithTLS] the TLS handshake
+// is complete when Dial returns, and the connection is a *tls.Conn.
+//
+// Dial fails when ctx ends, when the timeout passes (see [WithTimeout]),
+// when the connection or the handshake fails, or when the TLS options are
+// invalid; in the last case nothing is dialed and the errors of every
+// invalid option are joined. It returns either a connection or an error,
+// never a nil connection without an error.
 func (d *Dialer) Dial(ctx context.Context) (io.ReadWriteCloser, error) {
-	conn, err := Dial(ctx, d.Address, d.Options...)
+	conn, err := dial(ctx, d.Address, d.Options...)
 	if err != nil {
 		return nil, err
 	}
@@ -228,4 +253,31 @@ func (c *serverConn) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return c.Conn.Write(p)
+}
+
+// Serve listens on address and serves every connection with handler,
+// speaking protocol, until ctx ends. protocol holds the server options,
+// combined with ondari.ServeOptions when there are several; nil means the
+// defaults of ondari.Serve. opts configure the listener.
+//
+// Serve is [Listen] followed by ondari.Serve, which closes the listener and
+// every connection before returning. It fails at once if Listen fails, and
+// otherwise returns what ondari.Serve returns: the error of ctx when ctx
+// ends.
+func Serve(ctx context.Context, address string, handler ondari.Handler, protocol ondari.ServeOption, opts ...ListenOption) error {
+	ln, err := Listen(ctx, address, opts...)
+	if err != nil {
+		return err
+	}
+	var serveOpts []ondari.ServeOption
+	if protocol != nil {
+		serveOpts = append(serveOpts, protocol)
+	}
+	return ondari.Serve(ctx, ln, handler, serveOpts...)
+}
+
+// ServeTLS is [Serve] over TLS, configured by tlsOpts, with the default
+// handshake timeout. It is the same as Serve with [WithServerTLS](tlsOpts...).
+func ServeTLS(ctx context.Context, address string, handler ondari.Handler, protocol ondari.ServeOption, tlsOpts ...ServerTLSOption) error {
+	return Serve(ctx, address, handler, protocol, WithServerTLS(tlsOpts...))
 }

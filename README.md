@@ -244,6 +244,13 @@ client, err := ondari.Dial(ctx, tcp.NewDialer("server.example:1500"), protocol,
 )
 ```
 
+Over TCP, `tcp.Dial` does the same in one call:
+
+```go
+client, err := tcp.Dial(ctx, "server.example:1500",
+    ondari.ClientOptions(protocol, ondari.WithReconnect(backoff)))
+```
+
 - `Dial` opens the first channel right away and fails if it cannot.
 - Without `WithReconnect`, a client from `Dial` behaves like one from `NewClient`.
 - With it, a broken channel is replaced on the next request. Only one dial runs at
@@ -323,18 +330,36 @@ form. Observers (below) see whole frames instead.
 
 ## TCP and TLS
 
-`tcp.Dial` returns a `net.Conn` ready for `ondari.NewClient`, and `tcp.Listen`
-returns a `*tcp.Listener` ready for `ondari.Serve`:
+The `tcp` package depends on `ondari`, never the other way around. `tcp.Dial`
+and `tcp.DialTLS` return a client, and `tcp.Serve` and `tcp.ServeTLS` listen and
+serve:
 
 ```go
-conn, err := tcp.Dial(ctx, "server.example:1500",
-    tcp.WithTLS(
-        tcp.TrustPEM(chainPEM),
-        tcp.ServerName("backend.internal"),
-        tcp.ClientCertificateFiles("client.pem", "client.key"),
-    ),
+client, err := tcp.Dial(ctx, "server.example:1500", protocol)
+
+client, err := tcp.DialTLS(ctx, "server.example:1500", protocol,
+    tcp.TrustPEM(chainPEM),
+    tcp.ServerName("backend.internal"),
+    tcp.ClientCertificateFiles("client.pem", "client.key"),
 )
-client, err := ondari.NewClient(conn, protocol)
+
+err = tcp.Serve(ctx, ":1500", handler, protocol)
+err = tcp.ServeTLS(ctx, ":1500", handler, protocol,
+    tcp.CertificateFiles("server.pem", "server.key"),
+)
+```
+
+The protocol argument takes the ondari options as one value: `ondari.Options` for
+both sides, and `ondari.ClientOptions` or `ondari.ServeOptions` to add options of
+one side, such as `ondari.WithReconnect`, which makes `tcp.Dial` reconnect. The options after it
+configure TCP: `tcp.WithTimeout` and `tcp.WithTLS` for `Dial`, the listen options
+for `Serve`.
+
+The pieces work on their own too. `tcp.NewDialer` returns an `ondari.Dialer`
+and `tcp.Listen` an `ondari.Acceptor`:
+
+```go
+client, err := ondari.Dial(ctx, tcp.NewDialer("server.example:1500", tcp.WithTLS()), protocol)
 
 ln, err := tcp.Listen(ctx, ":1500",
     tcp.WithServerTLS(

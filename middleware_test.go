@@ -241,3 +241,19 @@ func (f doerFunc) Do(ctx context.Context, request []byte) ([]byte, error) { retu
 
 var _ ondari.Doer = (*ondari.Client)(nil)
 var _ ondari.Dialer = (*channel.Listener)(nil)
+
+func TestClientAndServeOptionsGroupOptions(t *testing.T) {
+	var clientCalls, serverCalls []string
+	var mu sync.Mutex
+	protocol := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
+	clientEnd, serverEnd := channel.Pipe()
+	serve(t, serverEnd, upper, ondari.ServeOptions(protocol, ondari.WithMiddleware(tag("s", &serverCalls, &mu))))
+	c, err := ondari.NewClient(clientEnd, ondari.ClientOptions(protocol, ondari.WithMiddleware(tag("c", &clientCalls, &mu))))
+	require.NoError(t, err)
+	defer c.Close()
+
+	got, err := c.Do(context.Background(), []byte("x"))
+
+	require.NoError(t, err)
+	assert.Equal(t, "XCSsc", string(got))
+}

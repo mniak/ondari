@@ -9,8 +9,66 @@ import (
 	"os"
 	"time"
 
+	"github.com/mniak/ondari"
 	"github.com/mniak/ondari/tcp"
 )
+
+func ExampleDial() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ln, err := tcp.Listen(ctx, "127.0.0.1:0")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	go ondari.Serve(ctx, ln, upper, protocol)
+
+	client, err := tcp.Dial(ctx, ln.Addr().String(), protocol)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer client.Close()
+	response, err := client.Do(ctx, []byte("ping"))
+	fmt.Println(string(response), err)
+	// Output: PING <nil>
+}
+
+func ExampleDial_reconnect() {
+	client, err := tcp.Dial(context.Background(), "server.example:1500",
+		ondari.ClientOptions(protocol, ondari.WithReconnect(ondari.ExponentialBackoff(100*time.Millisecond, 10*time.Second))),
+		tcp.WithTimeout(5*time.Second),
+	)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer client.Close()
+}
+
+func ExampleDialTLS() {
+	client, err := tcp.DialTLS(context.Background(), "server.example:1500", protocol,
+		tcp.TrustFiles("ca.pem"),
+		tcp.ClientCertificateFiles("client.pem", "client.key"),
+	)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer client.Close()
+}
+
+func ExampleServe() {
+	err := tcp.Serve(context.Background(), ":1500", upper, protocol)
+	fmt.Println(err)
+}
+
+func ExampleServeTLS() {
+	err := tcp.ServeTLS(context.Background(), ":1500", upper, protocol,
+		tcp.CertificateFiles("server.pem", "server.key"),
+	)
+	fmt.Println(err)
+}
 
 func ExampleListen() {
 	ctx := context.Background()
@@ -30,7 +88,7 @@ func ExampleListen() {
 		io.Copy(conn, conn)
 	}()
 
-	conn, err := tcp.Dial(ctx, ln.Addr().String())
+	conn, err := tcp.NewDialer(ln.Addr().String()).Dial(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -43,8 +101,8 @@ func ExampleListen() {
 	// Output: ping
 }
 
-func ExampleDial_tls() {
-	conn, err := tcp.Dial(context.Background(), "server.example:1500",
+func ExampleWithTLS() {
+	client, err := tcp.Dial(context.Background(), "server.example:1500", protocol,
 		tcp.WithTimeout(5*time.Second),
 		tcp.WithTLS(
 			tcp.TrustFiles("ca.pem"),
@@ -57,7 +115,7 @@ func ExampleDial_tls() {
 		fmt.Println(err)
 		return
 	}
-	defer conn.Close()
+	defer client.Close()
 }
 
 func ExampleDialer() {
@@ -93,25 +151,23 @@ func ExampleWithServerTLS_noCertificate() {
 }
 
 func ExampleTrustPEM_invalid() {
-	_, err := tcp.Dial(context.Background(), "127.0.0.1:1",
-		tcp.WithTLS(tcp.TrustPEM(nil)),
-	)
+	_, err := tcp.DialTLS(context.Background(), "127.0.0.1:1", protocol, tcp.TrustPEM(nil))
 	fmt.Println(err)
 	// Output: tcp: no valid certificate found in trusted PEM #0
 }
 
 func ExampleInspectServerCertificate() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	conn, err := tcp.Dial(context.Background(), "server.example:1500",
-		tcp.WithTLS(tcp.InspectServerCertificate(func(check tcp.CertificateCheck) {
+	client, err := tcp.DialTLS(context.Background(), "server.example:1500", protocol,
+		tcp.InspectServerCertificate(func(check tcp.CertificateCheck) {
 			if check.Err != nil {
 				logger.Error("server certificate rejected", "check", check)
 			}
-		})),
+		}),
 	)
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	defer conn.Close()
+	defer client.Close()
 }

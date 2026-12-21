@@ -1,16 +1,27 @@
 // Package tcp opens channels over TCP, with or without TLS.
 //
-// [Dial] returns a net.Conn ready for ondari.NewClient, [NewDialer] returns
-// a [Dialer] that implements ondari.Dialer for ondari.Dial, and [Listen] returns a
-// [Listener] ready for ondari.Serve:
+// [Dial] and [DialTLS] connect and return an ondari client, and [Serve] and
+// [ServeTLS] listen and serve with ondari.Serve:
 //
-//	conn, err := tcp.Dial(ctx, "server.example:1500", tcp.WithTLS())
-//	client, err := ondari.NewClient(conn, protocol)
+//	client, err := tcp.Dial(ctx, "server.example:1500", protocol)
+//	client, err := tcp.DialTLS(ctx, "server.example:1500", protocol, tcp.TrustFiles("ca.pem"))
 //
-//	ln, err := tcp.Listen(ctx, ":1500",
-//		tcp.WithServerTLS(tcp.CertificateFiles("server.pem", "server.key")),
+//	err := tcp.Serve(ctx, ":1500", handler, protocol)
+//	err := tcp.ServeTLS(ctx, ":1500", handler, protocol,
+//		tcp.CertificateFiles("server.pem", "server.key"),
 //	)
-//	err = ondari.Serve(ctx, ln, handler, protocol)
+//
+// protocol is an ondari option, usually built with ondari.Options, and holds
+// everything about the protocol. Options for one side only are joined to it
+// with ondari.ClientOptions, such as ondari.WithReconnect, or with
+// ondari.ServeOptions. The other options configure TCP and TLS.
+//
+// The pieces are also available on their own: [NewDialer] returns a [Dialer]
+// that implements ondari.Dialer and opens plain connections, and [Listen]
+// returns a [Listener] that implements ondari.Acceptor:
+//
+//	conn, err := tcp.NewDialer("server.example:1500", tcp.WithTLS()).Dial(ctx)
+//	ln, err := tcp.Listen(ctx, ":1500", tcp.WithServerTLS(tcp.CertificateFiles("server.pem", "server.key")))
 //
 // # TLS
 //
@@ -33,7 +44,7 @@
 //
 // # Timeouts
 //
-// [Dial] gives up after [DefaultTimeout] (10 seconds) to connect and
+// Dialing gives up after [DefaultTimeout] (10 seconds) to connect and
 // finish the TLS handshake. [WithTimeout] changes it, and WithTimeout(0)
 // leaves only the context.
 //
