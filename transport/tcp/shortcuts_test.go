@@ -54,7 +54,7 @@ func dialEventually(t *testing.T, dial func() (*ondari.Client, error)) *ondari.C
 func TestServeAndDial(t *testing.T) {
 	address := freeAddress(t)
 	serveInBackground(t, func(ctx context.Context) error {
-		return tcp.Serve(ctx, address, upper, protocol)
+		return tcp.Serve(ctx, address, upperCaseHandler, protocol)
 	})
 
 	c := dialEventually(t, func() (*ondari.Client, error) {
@@ -71,7 +71,7 @@ func TestServeTLSAndDialTLS(t *testing.T) {
 	server := pki.ServerCert(t)
 	address := freeAddress(t)
 	serveInBackground(t, func(ctx context.Context) error {
-		return tcp.ServeTLS(ctx, address, upper, protocol, tcp.CertificatePEM(server.CertPEM, server.KeyPEM))
+		return tcp.ServeTLS(ctx, address, upperCaseHandler, protocol, tcp.CertificatePEM(server.CertPEM, server.KeyPEM))
 	})
 
 	c := dialEventually(t, func() (*ondari.Client, error) {
@@ -93,7 +93,7 @@ func TestDialWithReconnect(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			_ = tcp.Serve(ctx, address, upper, protocol)
+			_ = tcp.Serve(ctx, address, upperCaseHandler, protocol)
 		}()
 		return func() {
 			cancel()
@@ -119,7 +119,7 @@ func TestDialWithReconnect(t *testing.T) {
 func TestShortcutsWithoutProtocol(t *testing.T) {
 	address := freeAddress(t)
 	serveInBackground(t, func(ctx context.Context) error {
-		return tcp.Serve(ctx, address, upper, nil)
+		return tcp.Serve(ctx, address, upperCaseHandler, nil)
 	})
 
 	c := dialEventually(t, func() (*ondari.Client, error) {
@@ -132,10 +132,10 @@ func TestShortcutsWithoutProtocol(t *testing.T) {
 }
 
 func TestServeFailsWhenItCannotListen(t *testing.T) {
-	err := tcp.Serve(context.Background(), "127.0.0.1:-1", upper, protocol)
+	err := tcp.Serve(context.Background(), "127.0.0.1:-1", upperCaseHandler, protocol)
 	assert.Error(t, err)
 
-	err = tcp.ServeTLS(context.Background(), "127.0.0.1:0", upper, protocol)
+	err = tcp.ServeTLS(context.Background(), "127.0.0.1:0", upperCaseHandler, protocol)
 	assert.Error(t, err)
 }
 

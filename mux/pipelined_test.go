@@ -221,7 +221,7 @@ func TestPipelinedOverChannelWithDeadlines(t *testing.T) {
 	requester := startOver(t,
 		mux.Link{Conn: a, Framer: lengthPrefixed.NewFramer(a)},
 		mux.Link{Conn: b, Framer: lengthPrefixed.NewFramer(b)},
-		mux.Pipelined(0), upper)
+		mux.Pipelined(0), upperCaseHandler)
 
 	got, err := requester.Send(context.Background(), []byte("ok"))
 

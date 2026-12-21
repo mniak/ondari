@@ -25,7 +25,7 @@ var protocol = ondari.Options(
 	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
 )
 
-var whoami = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+var whoAmIHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return fmt.Appendf(nil, "pid %d got %q", os.Getpid(), request), nil
 })
 
@@ -41,7 +41,7 @@ func main() {
 	switch {
 	case *serve != "":
 		log.Printf("serving on %s", *serve)
-		err = unix.Serve(ctx, *serve, whoami, protocol)
+		err = unix.Serve(ctx, *serve, whoAmIHandler, protocol)
 	case *connect != "":
 		err = call(ctx, *connect, flag.Args())
 	default:
@@ -67,7 +67,7 @@ func both(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	go ondari.Serve(ctx, ln, whoami, protocol)
+	go ondari.Serve(ctx, ln, whoAmIHandler, protocol)
 
 	return call(ctx, path, []string{"hello"})
 }

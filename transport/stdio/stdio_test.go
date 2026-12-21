@@ -15,13 +15,13 @@ import (
 
 var protocol = ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
 
-func upper(_ context.Context, request []byte) ([]byte, error) {
+func upperCaseHandler(_ context.Context, request []byte) ([]byte, error) {
 	return []byte(strings.ToUpper(string(request))), nil
 }
 
 func TestMain(m *testing.M) {
 	if os.Getenv("ONDARI_STDIO_CHILD") == "1" {
-		_ = stdio.Serve(context.Background(), ondari.HandlerFunc(upper), protocol)
+		_ = stdio.Serve(context.Background(), ondari.HandlerFunc(upperCaseHandler), protocol)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())

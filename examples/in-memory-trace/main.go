@@ -19,6 +19,10 @@ import (
 	"github.com/mniak/ondari/mux"
 )
 
+var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+	return []byte(strings.ToUpper(string(request))), nil
+})
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -35,9 +39,7 @@ func run() error {
 	)
 
 	clientEnd, serverEnd := channel.Pipe()
-	go ondari.ServeConn(ctx, serverEnd, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
-		return []byte(strings.ToUpper(string(request))), nil
-	}), protocol)
+	go ondari.ServeConn(ctx, serverEnd, upperCaseHandler, protocol)
 
 	fmt.Println("== raw bytes seen by the client ==")
 	traced := channel.Trace(clientEnd, channel.TraceTo(os.Stdout))

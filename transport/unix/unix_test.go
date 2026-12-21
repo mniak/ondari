@@ -17,7 +17,7 @@ import (
 
 var protocol = ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
 
-func upper(_ context.Context, request []byte) ([]byte, error) {
+func upperCaseHandler(_ context.Context, request []byte) ([]byte, error) {
 	return []byte(strings.ToUpper(string(request))), nil
 }
 
@@ -34,7 +34,7 @@ func TestServeAndDial(t *testing.T) {
 	ln, err := unix.Listen(ctx, path)
 	require.NoError(t, err)
 	done := make(chan error, 1)
-	go func() { done <- ondari.Serve(ctx, ln, ondari.HandlerFunc(upper), protocol) }()
+	go func() { done <- ondari.Serve(ctx, ln, ondari.HandlerFunc(upperCaseHandler), protocol) }()
 
 	client, err := unix.Dial(ctx, path, protocol)
 	require.NoError(t, err)

@@ -28,7 +28,7 @@ var protocol = ondari.Options(
 	ondari.WithFraming(framing.Terminated(framing.String("\r\n"))),
 )
 
-var handler = codec.Handler(codec.String(), codec.String(), func(_ context.Context, command string) (string, error) {
+var textCommandHandler = codec.Handler(codec.String(), codec.String(), func(_ context.Context, command string) (string, error) {
 	verb, arg, _ := strings.Cut(command, " ")
 	switch strings.ToUpper(verb) {
 	case "UPPER":
@@ -54,7 +54,7 @@ func main() {
 	var err error
 	if *serve != "" {
 		log.Printf("serving on %s", *serve)
-		err = tcp.Serve(ctx, *serve, handler, protocol)
+		err = tcp.Serve(ctx, *serve, textCommandHandler, protocol)
 	} else {
 		err = run(ctx)
 	}
@@ -71,7 +71,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	go ondari.Serve(ctx, ln, handler, protocol)
+	go ondari.Serve(ctx, ln, textCommandHandler, protocol)
 
 	conn, err := tcp.Dial(ctx, ln.Addr().String(), protocol)
 	if err != nil {

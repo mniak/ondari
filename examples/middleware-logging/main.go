@@ -34,7 +34,7 @@ func counting(count *atomic.Int64) ondari.Middleware {
 	})
 }
 
-func handle(ctx context.Context, request []byte) ([]byte, error) {
+func commandHandler(ctx context.Context, request []byte) ([]byte, error) {
 	switch string(request) {
 	case "slow":
 		select {
@@ -63,7 +63,7 @@ func run() error {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	var count atomic.Int64
 
-	handler := ondari.Chain(ondari.HandlerFunc(handle),
+	handler := ondari.Chain(ondari.HandlerFunc(commandHandler),
 		ondari.Log(logger, slog.LevelInfo),
 		ondari.Timeout(100*time.Millisecond),
 		counting(&count),

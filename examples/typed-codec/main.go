@@ -67,12 +67,14 @@ var protocol = ondari.Options(
 	ondari.WithMux(mux.TagPrefix(2)),
 )
 
-func authorize(_ context.Context, t *Transfer) (*Receipt, error) {
+func authorizeTransfer(_ context.Context, t *Transfer) (*Receipt, error) {
 	if t.Cents > 100_00 {
 		return &Receipt{Reason: "over the limit"}, nil
 	}
 	return &Receipt{Approved: true, Reason: "ok"}, nil
 }
+
+var authorizeTransferHandler = codec.Handler(codec.Binary[Transfer](), codec.Binary[Receipt](), authorizeTransfer)
 
 func main() {
 	if err := run(); err != nil {
@@ -85,7 +87,7 @@ func run() error {
 	defer cancel()
 
 	ln := channel.Listen()
-	go ondari.Serve(ctx, ln, codec.Handler(codec.Binary[Transfer](), codec.Binary[Receipt](), authorize), protocol)
+	go ondari.Serve(ctx, ln, authorizeTransferHandler, protocol)
 
 	conn, err := ondari.Connect(ctx, ln, protocol)
 	if err != nil {

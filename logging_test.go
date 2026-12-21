@@ -74,7 +74,7 @@ func exerciseEverythingThatLogs(t *testing.T, opts ...ondari.Option) {
 		serveOpts = append(serveOpts, o)
 		clientOpts = append(clientOpts, o)
 	}
-	serve(t, serverEnd, upper, serveOpts...)
+	serve(t, serverEnd, upperCaseHandler, serveOpts...)
 	raw := framing.LengthPrefix(framing.Uint16BE).NewFramer(clientEnd)
 	require.NoError(t, raw.WriteFrame([]byte{1}))
 
@@ -92,7 +92,7 @@ func exerciseEverythingThatLogs(t *testing.T, opts ...ondari.Option) {
 	for _, o := range opts {
 		acceptOpts = append(acceptOpts, o)
 	}
-	startServe(t, acceptor, upper, acceptOpts...)
+	startServe(t, acceptor, upperCaseHandler, acceptOpts...)
 
 	time.Sleep(100 * time.Millisecond)
 }

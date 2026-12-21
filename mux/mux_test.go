@@ -67,7 +67,7 @@ func start(t *testing.T, strategy mux.Strategy, handler mux.Handler) *fixture {
 	return &fixture{requester: requester, server: serverLink, served: served}
 }
 
-var upper = mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+var upperCaseHandler = mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return []byte(strings.ToUpper(string(request))), nil
 })
 
@@ -85,7 +85,7 @@ func strategies() map[string]mux.Strategy {
 func TestRoundTripAllStrategies(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, upper)
+			f := start(t, strategy, upperCaseHandler)
 
 			for _, in := range []string{"hello", "", "world"} {
 				got, err := f.requester.Send(context.Background(), []byte(in))
@@ -239,7 +239,7 @@ func TestRejectedFramesDoNotBreakTheRequester(t *testing.T) {
 			require.NoError(t, err)
 			responder, err := strategy.Responder(mux.Link{Conn: b, Framer: small.NewFramer(b)})
 			require.NoError(t, err)
-			go responder.Serve(context.Background(), upper)
+			go responder.Serve(context.Background(), upperCaseHandler)
 
 			_, err = requester.Send(context.Background(), make([]byte, 1000))
 			assert.ErrorIs(t, err, framing.ErrRejected)
@@ -254,7 +254,7 @@ func TestRejectedFramesDoNotBreakTheRequester(t *testing.T) {
 func TestCloseStopsRequester(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, upper)
+			f := start(t, strategy, upperCaseHandler)
 
 			require.NoError(t, f.requester.Close())
 			_, err := f.requester.Send(context.Background(), []byte("x"))
@@ -267,7 +267,7 @@ func TestCloseStopsRequester(t *testing.T) {
 func TestRemoteCloseFailsRequests(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, upper)
+			f := start(t, strategy, upperCaseHandler)
 			_, err := f.requester.Send(context.Background(), []byte("warm up"))
 			require.NoError(t, err)
 
@@ -525,7 +525,7 @@ func TestTaggedResponderIgnoresRequestsWithoutID(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go responder.Serve(ctx, upper)
+	go responder.Serve(ctx, upperCaseHandler)
 
 	require.NoError(t, clientLink.Framer.WriteFrame([]byte{1, 2}))
 	require.NoError(t, clientLink.Framer.WriteFrame([]byte{0, 0, 0, 7, 'o', 'k'}))
@@ -575,7 +575,7 @@ func (suffixTagger) Unwrap(frame []byte) (string, []byte, error) {
 }
 
 func TestCustomTaggerAndIDs(t *testing.T) {
-	f := start(t, mux.Tagged(suffixTagger{}, mux.TagPoolFactoryFunc(newDecimalIDs)), upper)
+	f := start(t, mux.Tagged(suffixTagger{}, mux.TagPoolFactoryFunc(newDecimalIDs)), upperCaseHandler)
 
 	var wg sync.WaitGroup
 	for i := range 30 {
@@ -598,7 +598,7 @@ func (failingPool) Release(string)           {}
 func (failingPool) Abandon(string)           {}
 
 func TestIDAllocatorFailingToCreateIDs(t *testing.T) {
-	f := start(t, mux.Tagged(suffixTagger{}, mux.TagPoolFactoryFunc(func() mux.TagPool { return failingPool{} })), upper)
+	f := start(t, mux.Tagged(suffixTagger{}, mux.TagPoolFactoryFunc(func() mux.TagPool { return failingPool{} })), upperCaseHandler)
 	_, err := f.requester.Send(context.Background(), []byte("x"))
 	assert.ErrorContains(t, err, "no pool today")
 	assert.NoError(t, f.requester.Err())
@@ -626,7 +626,7 @@ func TestIDAllocatorHandingOutAnIDInUse(t *testing.T) {
 }
 
 func TestPrefixTaggerRefusesIDsOfTheWrongSize(t *testing.T) {
-	f := start(t, mux.Tagged(mux.Prefix(4), mux.SequentialTags(2)), upper)
+	f := start(t, mux.Tagged(mux.Prefix(4), mux.SequentialTags(2)), upperCaseHandler)
 
 	_, err := f.requester.Send(context.Background(), []byte("x"))
 
@@ -665,7 +665,7 @@ func TestHandlerErrorStopsServing(t *testing.T) {
 func TestResponderReturnsNilWhenPeerCloses(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, upper)
+			f := start(t, strategy, upperCaseHandler)
 			require.NoError(t, f.requester.Close())
 
 			select {
@@ -687,7 +687,7 @@ func TestResponderStopsOnContextCancel(t *testing.T) {
 
 			ctx, cancel := context.WithCancel(context.Background())
 			served := make(chan error, 1)
-			go func() { served <- responder.Serve(ctx, upper) }()
+			go func() { served <- responder.Serve(ctx, upperCaseHandler) }()
 			time.Sleep(20 * time.Millisecond)
 			cancel()
 			serverLink.Conn.Close()
@@ -816,7 +816,7 @@ func TestChannelsWithoutDeadlines(t *testing.T) {
 		for sname, strategy := range strategies() {
 			t.Run(wname+"/"+sname, func(t *testing.T) {
 				client, server := channelLinks(t, wrap)
-				requester := startOver(t, client, server, strategy, upper)
+				requester := startOver(t, client, server, strategy, upperCaseHandler)
 
 				var wg sync.WaitGroup
 				for i := range 30 {
@@ -905,7 +905,7 @@ func TestTaggedCallersWaitingForTheWriterHonorTheirContext(t *testing.T) {
 func TestErrReportsUnusableRequesters(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, upper)
+			f := start(t, strategy, upperCaseHandler)
 			_, err := f.requester.Send(context.Background(), []byte("x"))
 			require.NoError(t, err)
 			assert.NoError(t, f.requester.Err())
@@ -921,7 +921,7 @@ func TestErrReportsUnusableRequesters(t *testing.T) {
 func TestErrAfterClose(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, upper)
+			f := start(t, strategy, upperCaseHandler)
 			require.NoError(t, f.requester.Close())
 			assert.ErrorIs(t, f.requester.Err(), mux.ErrClosed)
 		})
@@ -962,7 +962,7 @@ func TestDeadlinesAreLeftAloneWhenTheContextDoesNotFire(t *testing.T) {
 	requester := startOver(t,
 		mux.Link{Conn: a, Framer: lengthPrefixed.NewFramer(a)},
 		mux.Link{Conn: b, Framer: lengthPrefixed.NewFramer(b)},
-		mux.Sequential(), upper)
+		mux.Sequential(), upperCaseHandler)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	got, err := requester.Send(ctx, []byte("quick"))

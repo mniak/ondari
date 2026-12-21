@@ -11,7 +11,7 @@ import (
 	"github.com/mniak/ondari/mux"
 )
 
-func echo(_ context.Context, request []byte) ([]byte, error) {
+func echoHandler(_ context.Context, request []byte) ([]byte, error) {
 	return request, nil
 }
 
@@ -19,7 +19,7 @@ func benchmarkClient(b *testing.B, protocol ondari.Option) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	clientEnd, serverEnd := testchan.Pair()
-	go ondari.ServeConn(ctx, serverEnd, ondari.HandlerFunc(echo), protocol)
+	go ondari.ServeConn(ctx, serverEnd, ondari.HandlerFunc(echoHandler), protocol)
 	c, err := ondari.NewClient(clientEnd, protocol)
 	if err != nil {
 		b.Fatal(err)

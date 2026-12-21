@@ -34,14 +34,14 @@ func tag(name string, calls *[]string, mu *sync.Mutex) ondari.Middleware {
 func TestChainRunsMiddlewareInOrder(t *testing.T) {
 	var calls []string
 	var mu sync.Mutex
-	h := ondari.Chain(upper, tag("a", &calls, &mu), nil, tag("b", &calls, &mu))
+	h := ondari.Chain(upperCaseHandler, tag("a", &calls, &mu), nil, tag("b", &calls, &mu))
 
 	got, err := h.Handle(context.Background(), []byte("x"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "XABba", string(got))
 	assert.Equal(t, []string{"a", "b"}, calls)
-	same, err := ondari.Chain(upper).Handle(context.Background(), []byte("x"))
+	same, err := ondari.Chain(upperCaseHandler).Handle(context.Background(), []byte("x"))
 	require.NoError(t, err)
 	assert.Equal(t, "X", string(same))
 }
@@ -50,7 +50,7 @@ func TestMiddlewareOnBothSides(t *testing.T) {
 	var clientCalls, serverCalls []string
 	var mu sync.Mutex
 	clientEnd, serverEnd := channel.Pipe()
-	serve(t, serverEnd, upper, ondari.WithMiddleware(tag("s", &serverCalls, &mu)))
+	serve(t, serverEnd, upperCaseHandler, ondari.WithMiddleware(tag("s", &serverCalls, &mu)))
 	c, err := ondari.NewClient(clientEnd, ondari.WithMiddleware(tag("c", &clientCalls, &mu)))
 	require.NoError(t, err)
 	defer c.Close()
@@ -99,7 +99,7 @@ func TestPanickingMiddlewareIsRecovered(t *testing.T) {
 		return ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { panic("boom") })
 	}
 	clientEnd, serverEnd := channel.Pipe()
-	serve(t, serverEnd, upper,
+	serve(t, serverEnd, upperCaseHandler,
 		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
 		ondari.WithMiddleware(ondari.MiddlewareFunc(boom)),
 		ondari.WithErrorResponder(ondari.ErrorResponderFunc(func(_ context.Context, _ []byte, err error) []byte { return []byte(err.Error()) })),
@@ -124,7 +124,7 @@ func TestTimeoutMiddleware(t *testing.T) {
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), 2*time.Second)
 
-	got, err := ondari.Timeout(0).Wrap(upper).Handle(context.Background(), []byte("x"))
+	got, err := ondari.Timeout(0).Wrap(upperCaseHandler).Handle(context.Background(), []byte("x"))
 	require.NoError(t, err)
 	assert.Equal(t, "X", string(got))
 }
@@ -134,7 +134,7 @@ func TestLogMiddleware(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	failing := func(context.Context, []byte) ([]byte, error) { return nil, errors.New("bad") }
 
-	_, err := ondari.Log(logger, slog.LevelDebug).Wrap(upper).Handle(context.Background(), []byte("abc"))
+	_, err := ondari.Log(logger, slog.LevelDebug).Wrap(upperCaseHandler).Handle(context.Background(), []byte("abc"))
 	require.NoError(t, err)
 	_, err = ondari.Log(logger, slog.LevelDebug).Wrap(ondari.HandlerFunc(failing)).Handle(context.Background(), []byte("abc"))
 	require.Error(t, err)
@@ -151,7 +151,7 @@ func TestLogMiddleware(t *testing.T) {
 	assert.Equal(t, "bad", failed["error"])
 	assert.NotContains(t, out.String(), "abc")
 
-	got, err := ondari.Log(nil, slog.LevelInfo).Wrap(upper).Handle(context.Background(), []byte("x"))
+	got, err := ondari.Log(nil, slog.LevelInfo).Wrap(upperCaseHandler).Handle(context.Background(), []byte("x"))
 	require.NoError(t, err)
 	assert.Equal(t, "X", string(got))
 }
@@ -175,7 +175,7 @@ func TestForwardBetweenDifferentProtocols(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		_ = ondari.Serve(ctx, upstreamLn, upper, upstreamProtocol)
+		_ = ondari.Serve(ctx, upstreamLn, upperCaseHandler, upstreamProtocol)
 	}()
 	conn, err := upstreamLn.Dial(ctx)
 	require.NoError(t, err)
@@ -247,7 +247,7 @@ func TestClientAndServeOptionsGroupOptions(t *testing.T) {
 	var mu sync.Mutex
 	protocol := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
 	clientEnd, serverEnd := channel.Pipe()
-	serve(t, serverEnd, upper, ondari.ServeOptions(protocol, ondari.WithMiddleware(tag("s", &serverCalls, &mu))))
+	serve(t, serverEnd, upperCaseHandler, ondari.ServeOptions(protocol, ondari.WithMiddleware(tag("s", &serverCalls, &mu))))
 	c, err := ondari.NewClient(clientEnd, ondari.ClientOptions(protocol, ondari.WithMiddleware(tag("c", &clientCalls, &mu))))
 	require.NoError(t, err)
 	defer c.Close()

@@ -25,6 +25,12 @@ var protocol = ondari.Options(
 	ondari.WithMux(mux.TagPrefix(4)),
 )
 
+var slowReplyHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+	time.Sleep(time.Duration(rand.IntN(50)) * time.Millisecond)
+	fmt.Printf("server answered %s\n", request)
+	return append([]byte("reply to "), request...), nil
+})
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -36,11 +42,7 @@ func run() error {
 	defer cancel()
 
 	ln := channel.Listen()
-	go ondari.Serve(ctx, ln, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
-		time.Sleep(time.Duration(rand.IntN(50)) * time.Millisecond)
-		fmt.Printf("server answered %s\n", request)
-		return append([]byte("reply to "), request...), nil
-	}), protocol)
+	go ondari.Serve(ctx, ln, slowReplyHandler, protocol)
 
 	client, err := ondari.Connect(ctx, ln, protocol)
 	if err != nil {

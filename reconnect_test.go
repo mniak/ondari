@@ -111,7 +111,7 @@ func TestDialFailures(t *testing.T) {
 }
 
 func TestDialWithoutReconnectStaysBroken(t *testing.T) {
-	d := newDialer(t, upper, tagged)
+	d := newDialer(t, upperCaseHandler, tagged)
 	c, err := ondari.Connect(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer c.Close()
@@ -126,7 +126,7 @@ func TestDialWithoutReconnectStaysBroken(t *testing.T) {
 }
 
 func TestReconnectAfterADrop(t *testing.T) {
-	d := newDialer(t, upper, tagged)
+	d := newDialer(t, upperCaseHandler, tagged)
 	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
@@ -142,7 +142,7 @@ func TestReconnectAfterADrop(t *testing.T) {
 }
 
 func TestReconnectDialsOnceForManyRequests(t *testing.T) {
-	d := newDialer(t, upper, tagged)
+	d := newDialer(t, upperCaseHandler, tagged)
 	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
@@ -191,7 +191,7 @@ func TestReconnectNeverRepeatsARequestThatMayHaveBeenSent(t *testing.T) {
 
 func TestReconnectWithSequentialMux(t *testing.T) {
 	protocol := ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE))
-	d := newDialer(t, upper, protocol)
+	d := newDialer(t, upperCaseHandler, protocol)
 	c, err := ondari.Connect(context.Background(), d, protocol, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
@@ -210,7 +210,7 @@ func TestReconnectWithSequentialMux(t *testing.T) {
 }
 
 func TestReconnectBackoff(t *testing.T) {
-	d := newDialer(t, upper, tagged)
+	d := newDialer(t, upperCaseHandler, tagged)
 	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(ondari.ConstantBackoff(150*time.Millisecond)))
 	require.NoError(t, err)
 	defer c.Close()
@@ -236,7 +236,7 @@ func TestReconnectBackoff(t *testing.T) {
 }
 
 func TestReconnectWithoutBackoffRetriesEveryRequest(t *testing.T) {
-	d := newDialer(t, upper, tagged)
+	d := newDialer(t, upperCaseHandler, tagged)
 	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
@@ -251,7 +251,7 @@ func TestReconnectWithoutBackoffRetriesEveryRequest(t *testing.T) {
 }
 
 func TestReconnectingClientClose(t *testing.T) {
-	d := newDialer(t, upper, tagged)
+	d := newDialer(t, upperCaseHandler, tagged)
 	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 

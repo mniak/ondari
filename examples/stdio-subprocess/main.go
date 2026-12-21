@@ -29,7 +29,7 @@ func main() {
 
 	if *worker {
 		log.SetPrefix("worker: ")
-		if err := stdio.Serve(context.Background(), ondari.HandlerFunc(square), protocol); err != nil {
+		if err := stdio.Serve(context.Background(), squareHandler, protocol); err != nil {
 			log.Print(err)
 		}
 		return
@@ -39,14 +39,14 @@ func main() {
 	}
 }
 
-func square(_ context.Context, request []byte) ([]byte, error) {
+var squareHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	n, err := strconv.Atoi(string(request))
 	if err != nil {
 		return nil, err
 	}
 	log.Printf("squaring %d in pid %d", n, os.Getpid())
 	return []byte(strconv.Itoa(n * n)), nil
-}
+})
 
 func run() error {
 	ctx := context.Background()

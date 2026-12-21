@@ -21,12 +21,12 @@ var protocol = ondari.Options(
 	ondari.WithMux(mux.TagPrefix(4)),
 )
 
-func upper(_ context.Context, request []byte) ([]byte, error) {
+func upperCaseHandler(_ context.Context, request []byte) ([]byte, error) {
 	return []byte(strings.ToUpper(string(request))), nil
 }
 
 func TestHandlerAndDial(t *testing.T) {
-	srv := httptest.NewServer(websocket.Handler(ondari.HandlerFunc(upper), protocol))
+	srv := httptest.NewServer(websocket.Handler(ondari.HandlerFunc(upperCaseHandler), protocol))
 	defer srv.Close()
 
 	ctx := context.Background()
@@ -46,7 +46,7 @@ func TestServeStopsWithTheContext(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- websocket.ServeListener(ctx, ln, ondari.HandlerFunc(upper), protocol) }()
+	go func() { done <- websocket.ServeListener(ctx, ln, ondari.HandlerFunc(upperCaseHandler), protocol) }()
 
 	client, err := websocket.Dial(ctx, "ws://"+ln.Addr().String()+"/", protocol)
 	require.NoError(t, err)

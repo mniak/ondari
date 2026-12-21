@@ -26,7 +26,7 @@ var protocol = ondari.Options(
 	ondari.WithMux(mux.TagPrefix(4)),
 )
 
-var upper = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return bytes.ToUpper(request), nil
 })
 
@@ -38,7 +38,7 @@ func startServer(t *testing.T, opts ...tcp.ListenOption) string {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = ondari.Serve(ctx, ln, upper, protocol)
+		_ = ondari.Serve(ctx, ln, upperCaseHandler, protocol)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -507,7 +507,7 @@ func TestReconnectAfterTheServerRestarts(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			_ = ondari.Serve(ctx, ln, upper, protocol)
+			_ = ondari.Serve(ctx, ln, upperCaseHandler, protocol)
 		}()
 		return func() {
 			cancel()

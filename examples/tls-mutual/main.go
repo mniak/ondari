@@ -28,6 +28,10 @@ var protocol = ondari.Options(
 	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
 )
 
+var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+	return bytes.ToUpper(request), nil
+})
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -59,9 +63,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	go ondari.Serve(ctx, ln, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
-		return bytes.ToUpper(request), nil
-	}), protocol)
+	go ondari.Serve(ctx, ln, upperCaseHandler, protocol)
 
 	client, err := tcp.DialTLS(ctx, ln.Addr().String(), protocol,
 		tcp.TrustPEM(ca.certPEM),

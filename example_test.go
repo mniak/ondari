@@ -276,10 +276,10 @@ func ExampleSingle() {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	upper := ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+	upperCaseHandler := ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		return bytes.ToUpper(request), nil
 	})
-	go ondari.Serve(ctx, ondari.Single(port), upper)
+	go ondari.Serve(ctx, ondari.Single(port), upperCaseHandler)
 
 	for _, message := range []string{"first", "second"} {
 		end, err := device.Accept()

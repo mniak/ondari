@@ -33,14 +33,14 @@ var protocol = ondari.Options(
 	ondari.WithMux(mux.TagPrefix(4)),
 )
 
-var upper = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return bytes.ToUpper(request), nil
 })
 
 func routes() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
-	m.Handle("/rpc", websocket.Handler(upper, protocol, websocket.WithErrorHandler(func(err error) {
+	m.Handle("/rpc", websocket.Handler(upperCaseHandler, protocol, websocket.WithErrorHandler(func(err error) {
 		log.Printf("websocket: %v", err)
 	})))
 	return m

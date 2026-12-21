@@ -28,7 +28,7 @@ var protocol = ondari.Options(
 	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
 )
 
-var upper = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return bytes.ToUpper(request), nil
 })
 
@@ -44,7 +44,7 @@ func main() {
 	switch {
 	case *serve != "":
 		log.Printf("serving on %s", *serve)
-		err = tcp.Serve(ctx, *serve, upper, protocol)
+		err = tcp.Serve(ctx, *serve, upperCaseHandler, protocol)
 	case *connect != "":
 		err = call(ctx, *connect, flag.Args())
 	default:
@@ -63,7 +63,7 @@ func both(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	go ondari.Serve(ctx, ln, upper, protocol)
+	go ondari.Serve(ctx, ln, upperCaseHandler, protocol)
 
 	return call(ctx, ln.Addr().String(), []string{"hello", "ondari"})
 }

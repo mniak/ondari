@@ -75,7 +75,7 @@ func serveSingle(t *testing.T, d *device, opts ...ondari.ServeOption) <-chan err
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- ondari.Serve(ctx, ondari.Single(d), upper, opts...) }()
+	go func() { done <- ondari.Serve(ctx, ondari.Single(d), upperCaseHandler, opts...) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -198,7 +198,7 @@ func TestServeStopsWithSingle(t *testing.T) {
 	d := newDevice()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- ondari.Serve(ctx, ondari.Single(d), upper) }()
+	go func() { done <- ondari.Serve(ctx, ondari.Single(d), upperCaseHandler) }()
 	nextPeer(t, d)
 
 	cancel()
@@ -220,7 +220,7 @@ func TestWithMaxChannels(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = ondari.Serve(ctx, ln, upper, ondari.WithMaxChannels(1))
+		_ = ondari.Serve(ctx, ln, upperCaseHandler, ondari.WithMaxChannels(1))
 	}()
 	defer func() {
 		cancel()

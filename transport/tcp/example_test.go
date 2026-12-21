@@ -21,7 +21,7 @@ func ExampleDial() {
 		fmt.Println(err)
 		return
 	}
-	go ondari.Serve(ctx, ln, upper, protocol)
+	go ondari.Serve(ctx, ln, upperCaseHandler, protocol)
 
 	client, err := tcp.Dial(ctx, ln.Addr().String(), protocol)
 	if err != nil {
@@ -59,12 +59,12 @@ func ExampleDialTLS() {
 }
 
 func ExampleServe() {
-	err := tcp.Serve(context.Background(), ":1500", upper, protocol)
+	err := tcp.Serve(context.Background(), ":1500", upperCaseHandler, protocol)
 	fmt.Println(err)
 }
 
 func ExampleServeTLS() {
-	err := tcp.ServeTLS(context.Background(), ":1500", upper, protocol,
+	err := tcp.ServeTLS(context.Background(), ":1500", upperCaseHandler, protocol,
 		tcp.CertificateFiles("server.pem", "server.key"),
 	)
 	fmt.Println(err)

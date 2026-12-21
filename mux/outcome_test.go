@@ -30,7 +30,7 @@ func assertNoResponse(t *testing.T, err error) {
 func TestOutcomeAfterClose(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, upper)
+			f := start(t, strategy, upperCaseHandler)
 			require.NoError(t, f.requester.Close())
 
 			_, err := f.requester.Send(context.Background(), []byte("x"))
@@ -44,7 +44,7 @@ func TestOutcomeAfterClose(t *testing.T) {
 func TestOutcomeWithCanceledContext(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, upper)
+			f := start(t, strategy, upperCaseHandler)
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 
@@ -117,7 +117,7 @@ func TestOutcomeWhenTheFrameIsRejected(t *testing.T) {
 }
 
 func TestOutcomeWhenIDsRunOut(t *testing.T) {
-	f := start(t, mux.Tagged(mux.Prefix(1), mux.TagPoolFactoryFunc(func() mux.TagPool { return exhausted{} })), upper)
+	f := start(t, mux.Tagged(mux.Prefix(1), mux.TagPoolFactoryFunc(func() mux.TagPool { return exhausted{} })), upperCaseHandler)
 
 	_, err := f.requester.Send(context.Background(), []byte("x"))
 

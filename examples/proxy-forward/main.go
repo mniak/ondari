@@ -32,6 +32,10 @@ var (
 	)
 )
 
+var backendUpperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+	return append([]byte("backend says "), bytes.ToUpper(request)...), nil
+})
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -53,9 +57,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	go ondari.Serve(ctx, backend, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
-		return append([]byte("backend says "), bytes.ToUpper(request)...), nil
-	}), backendProtocol)
+	go ondari.Serve(ctx, backend, backendUpperCaseHandler, backendProtocol)
 
 	upstream, err := unix.Dial(ctx, socket, ondari.ClientOptions(backendProtocol, ondari.WithReconnect(nil)))
 	if err != nil {

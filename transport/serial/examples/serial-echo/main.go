@@ -29,6 +29,10 @@ var protocol = ondari.Options(
 	ondari.WithFraming(framing.Enclosed(framing.Byte(0x02), framing.Byte(0x03))),
 )
 
+var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+	return bytes.ToUpper(request), nil
+})
+
 func main() {
 	serve := flag.String("serve", "", "serve on this port")
 	connect := flag.String("connect", "", "connect to this port")
@@ -42,9 +46,7 @@ func main() {
 	switch {
 	case *serve != "":
 		log.Printf("serving on %s at %d baud", *serve, *baud)
-		err = serial.Serve(ctx, *serve, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
-			return bytes.ToUpper(request), nil
-		}), protocol, serial.Baud(*baud))
+		err = serial.Serve(ctx, *serve, upperCaseHandler, protocol, serial.Baud(*baud))
 	case *connect != "":
 		err = call(ctx, *connect, *baud, flag.Args())
 	default:

@@ -22,6 +22,12 @@ var protocol = ondari.Options(
 	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
 )
 
+func serverNameHandler(name string) ondari.Handler {
+	return ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+		return fmt.Appendf(nil, "%s from %s", request, name), nil
+	})
+}
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -35,9 +41,7 @@ func startServer(ctx context.Context, address, name string) (string, context.Can
 		cancel()
 		return "", nil, err
 	}
-	go ondari.Serve(ctx, ln, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
-		return fmt.Appendf(nil, "%s from %s", request, name), nil
-	}), protocol)
+	go ondari.Serve(ctx, ln, serverNameHandler(name), protocol)
 	return ln.Addr().String(), cancel, nil
 }
 

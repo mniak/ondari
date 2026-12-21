@@ -23,7 +23,7 @@ func panicky(_ context.Context, request []byte) ([]byte, error) {
 	if string(request) == "boom" {
 		panic("internal secret detail")
 	}
-	return upper(nil, request)
+	return upperCaseHandler(nil, request)
 }
 
 var securityMuxes = map[string]func() mux.Strategy{
