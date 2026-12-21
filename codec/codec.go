@@ -78,44 +78,44 @@ func Binary[M any, P interface {
 	)
 }
 
-// Doer sends a request payload and returns the response payload. It is
-// satisfied by *ondari.Client, and by any other value with the same Do
+// Sender sends a request payload and returns the response payload. It is
+// satisfied by *ondari.Client, and by any other value with the same Send
 // method.
-type Doer interface {
-	Do(ctx context.Context, request []byte) ([]byte, error)
+type Sender interface {
+	Send(ctx context.Context, request []byte) ([]byte, error)
 }
 
-// Client sends typed requests through a [Doer], encoding each request and
+// Client sends typed requests through a [Sender], encoding each request and
 // decoding each response with a [Codec]. It is safe for concurrent use if
-// the Doer and the codecs are. Create one with [NewClient].
+// the Sender and the codecs are. Create one with [NewClient].
 type Client[Req, Resp any] struct {
-	doer     Doer
+	sender   Sender
 	request  Codec[Req]
 	response Codec[Resp]
 }
 
 // NewClient returns a [Client] that encodes requests with request, sends
-// them through doer and decodes responses with response.
-func NewClient[Req, Resp any](doer Doer, request Codec[Req], response Codec[Resp]) *Client[Req, Resp] {
-	return &Client[Req, Resp]{doer: doer, request: request, response: response}
+// them through sender and decodes responses with response.
+func NewClient[Req, Resp any](sender Sender, request Codec[Req], response Codec[Resp]) *Client[Req, Resp] {
+	return &Client[Req, Resp]{sender: sender, request: request, response: response}
 }
 
-// Do encodes req, sends it through the Doer and decodes the response.
+// Send encodes req, sends it through the Sender and decodes the response.
 //
-// If encoding fails, Do returns the error wrapped as "codec: marshal
-// request" without sending anything. Errors from the Doer are returned
+// If encoding fails, Send returns the error wrapped as "codec: marshal
+// request" without sending anything. Errors from the Sender are returned
 // unchanged, so errors.Is with ondari.ErrNotSent and ondari.ErrNoResponse
-// still works. If decoding fails, Do returns the error wrapped as "codec:
-// unmarshal response". In every error case Do returns the zero value of
+// still works. If decoding fails, Send returns the error wrapped as "codec:
+// unmarshal response". In every error case Send returns the zero value of
 // Resp. The original errors can be reached with [errors.Is] and
 // [errors.As].
-func (c *Client[Req, Resp]) Do(ctx context.Context, req Req) (Resp, error) {
+func (c *Client[Req, Resp]) Send(ctx context.Context, req Req) (Resp, error) {
 	var zero Resp
 	payload, err := c.request.Marshal(req)
 	if err != nil {
 		return zero, fmt.Errorf("codec: marshal request: %w", err)
 	}
-	raw, err := c.doer.Do(ctx, payload)
+	raw, err := c.sender.Send(ctx, payload)
 	if err != nil {
 		return zero, err
 	}

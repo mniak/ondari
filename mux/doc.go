@@ -18,7 +18,7 @@
 // use the same strategy. A strategy can be shared by any number of links at
 // once.
 //
-// A [Requester] sends requests with [Requester.Do] and returns their
+// A [Requester] sends requests with [Requester.Send] and returns their
 // responses. A [Responder] reads requests, passes each one to a [Handler] and
 // writes the handler's response back, until the channel ends.
 //
@@ -31,11 +31,11 @@
 //
 //	requester, _ := strategy.Requester(mux.Link{Conn: client, Framer: frames(client)})
 //	defer requester.Close()
-//	response, err := requester.Do(ctx, []byte("hello"))
+//	response, err := requester.Send(ctx, []byte("hello"))
 //
 // # Strategies
 //
-// [Sequential] keeps one request in flight. Callers of [Requester.Do] queue in
+// [Sequential] keeps one request in flight. Callers of [Requester.Send] queue in
 // arrival order, and a response is matched to the only outstanding request.
 // The peer does not need to do anything special. It is the only strategy
 // that works with framings that cannot separate back-to-back messages, such
@@ -81,7 +81,7 @@
 //
 // # Errors
 //
-// Every error returned by [Requester.Do] in this package says whether the
+// Every error returned by [Requester.Send] in this package says whether the
 // request may have reached the peer:
 //
 //   - [ErrNotSent]: nothing was written. The requester was closed or broken,
@@ -98,7 +98,7 @@
 //
 // Once a requester is unusable, [Requester.Err] reports why: [ErrClosed]
 // after [Requester.Close], or an error wrapping [ErrBroken] after the
-// channel failed. Later calls to [Requester.Do] fail with [ErrNotSent].
+// channel failed. Later calls to [Requester.Send] fail with [ErrNotSent].
 //
 // When a request gives up on its context, [Sequential] discards the
 // channel, since a late response would otherwise reach the next caller.
@@ -107,7 +107,7 @@
 //
 // # Concurrency
 //
-// Strategies are plain values that can be shared. [Requester.Do],
+// Strategies are plain values that can be shared. [Requester.Send],
 // [Requester.Err] and [Requester.Close] are safe to call from any number of
 // goroutines, and Close may run while requests are in flight. Requesters
 // and responders never call [framing.Framer.ReadFrame] or

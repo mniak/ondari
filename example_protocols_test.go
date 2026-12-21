@@ -53,7 +53,7 @@ func run(protocol ondari.Option, request *message) *message {
 	}
 	defer conn.Close()
 
-	response, err := codec.NewClient(conn, messages, messages).Do(ctx, request)
+	response, err := codec.NewClient(conn, messages, messages).Send(ctx, request)
 	if err != nil {
 		panic(err)
 	}

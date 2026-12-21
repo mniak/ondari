@@ -8,7 +8,7 @@
 //
 // # Clients and handlers
 //
-// [NewClient] wraps anything with a Do method of payloads, such as
+// [NewClient] wraps anything with a Send method of payloads, such as
 // *ondari.Client, into a [Client] of typed requests and responses.
 // [Handler] does the reverse on the server side, turning a typed function
 // into a handler of payloads for ondari.Serve:
@@ -20,7 +20,7 @@
 //
 // Encoding and decoding errors are wrapped with a message saying which
 // step failed, such as "codec: marshal request", and keep the original
-// error for [errors.Is] and [errors.As]. Errors from the underlying Do
+// error for [errors.Is] and [errors.As]. Errors from the underlying Send
 // method and from the handler function are returned unchanged, so
 // ondari.ErrNotSent and ondari.ErrNoResponse can still be tested. A request
 // that fails to encode is never sent.

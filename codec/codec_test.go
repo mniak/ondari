@@ -87,19 +87,19 @@ func TestFunc(t *testing.T) {
 	assert.Equal(t, 7, in)
 }
 
-type fakeDoer func(ctx context.Context, request []byte) ([]byte, error)
+type fakeSender func(ctx context.Context, request []byte) ([]byte, error)
 
-func (f fakeDoer) Do(ctx context.Context, request []byte) ([]byte, error) { return f(ctx, request) }
+func (f fakeSender) Send(ctx context.Context, request []byte) ([]byte, error) { return f(ctx, request) }
 
 func TestClient(t *testing.T) {
 	var sent []byte
-	doer := fakeDoer(func(_ context.Context, request []byte) ([]byte, error) {
+	sender := fakeSender(func(_ context.Context, request []byte) ([]byte, error) {
 		sent = request
 		return []byte{0, 9, 'o', 'k'}, nil
 	})
-	c := codec.NewClient(doer, codec.String(), codec.Binary[message]())
+	c := codec.NewClient(sender, codec.String(), codec.Binary[message]())
 
-	got, err := c.Do(context.Background(), "ping")
+	got, err := c.Send(context.Background(), "ping")
 	require.NoError(t, err)
 
 	assert.Equal(t, []byte("ping"), sent)
@@ -115,19 +115,19 @@ func TestClientErrors(t *testing.T) {
 
 	t.Run("marshal request", func(t *testing.T) {
 		called := false
-		c := codec.NewClient(fakeDoer(func(context.Context, []byte) ([]byte, error) { called = true; return nil, nil }), failingEncode, codec.Bytes())
-		_, err := c.Do(context.Background(), "x")
+		c := codec.NewClient(fakeSender(func(context.Context, []byte) ([]byte, error) { called = true; return nil, nil }), failingEncode, codec.Bytes())
+		_, err := c.Send(context.Background(), "x")
 		assert.ErrorIs(t, err, boom)
 		assert.False(t, called)
 	})
 	t.Run("transport", func(t *testing.T) {
-		c := codec.NewClient(fakeDoer(func(context.Context, []byte) ([]byte, error) { return nil, boom }), codec.String(), codec.Bytes())
-		_, err := c.Do(context.Background(), "x")
+		c := codec.NewClient(fakeSender(func(context.Context, []byte) ([]byte, error) { return nil, boom }), codec.String(), codec.Bytes())
+		_, err := c.Send(context.Background(), "x")
 		assert.ErrorIs(t, err, boom)
 	})
 	t.Run("unmarshal response", func(t *testing.T) {
-		c := codec.NewClient(fakeDoer(func(context.Context, []byte) ([]byte, error) { return []byte{1}, nil }), codec.String(), codec.Binary[message]())
-		got, err := c.Do(context.Background(), "x")
+		c := codec.NewClient(fakeSender(func(context.Context, []byte) ([]byte, error) { return []byte{1}, nil }), codec.String(), codec.Binary[message]())
+		got, err := c.Send(context.Background(), "x")
 		assert.ErrorContains(t, err, "too short")
 		assert.Nil(t, got)
 	})

@@ -33,31 +33,31 @@ func Chain(h Handler, mws ...Middleware) Handler {
 // WithMiddleware adds middleware around every request; repeated uses add up,
 // and the first middleware is the outermost.
 //
-// On a client, it wraps [Client.Do], outside [WithRequestTimeout]. On a server,
+// On a client, it wraps [Client.Send], outside [WithRequestTimeout]. On a server,
 // it wraps the handler inside the panic recovery and before the
 // [ErrorResponder], so it sees handler errors.
 func WithMiddleware(mws ...Middleware) Option {
 	return sharedOption(func(s *settings) { s.middleware = append(s.middleware, mws...) })
 }
 
-// Doer sends a request and returns its response. [*Client] implements it.
-type Doer interface {
-	Do(ctx context.Context, request []byte) ([]byte, error)
+// Sender sends a request and returns its response. [*Client] implements it.
+type Sender interface {
+	Send(ctx context.Context, request []byte) ([]byte, error)
 }
 
 // ErrNoUpstream is returned by a handler from [Forward] when given a nil
-// [Doer].
+// [Sender].
 var ErrNoUpstream = errors.New("ondari: nothing to forward to")
 
 // Forward returns a [Handler] that passes every request to to and returns its
 // response and error, with the context of the request. If to is nil, the
 // handler returns [ErrNoUpstream].
-func Forward(to Doer) Handler {
+func Forward(to Sender) Handler {
 	return HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 		if to == nil {
 			return nil, ErrNoUpstream
 		}
-		return to.Do(ctx, request)
+		return to.Send(ctx, request)
 	})
 }
 

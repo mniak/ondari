@@ -62,10 +62,10 @@ func exerciseEverythingThatLogs(t *testing.T, opts ...ondari.Option) {
 	}
 
 	c, _ := serveWith(ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { return nil, errors.New("handler failed") }))
-	_, _ = c.Do(context.Background(), []byte("x"))
+	_, _ = c.Send(context.Background(), []byte("x"))
 
 	c, _ = serveWith(ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { panic("boom") }))
-	_, _ = c.Do(context.Background(), []byte("x"))
+	_, _ = c.Send(context.Background(), []byte("x"))
 
 	clientEnd, serverEnd := testchan.Pair()
 	serveOpts := []ondari.ServeOption{tagged}
@@ -144,7 +144,7 @@ func TestTwoInstancesNeverShareALogger(t *testing.T) {
 		require.NoError(t, err)
 		defer c.Close()
 		if h == first {
-			_, _ = c.Do(context.Background(), []byte("x"))
+			_, _ = c.Send(context.Background(), []byte("x"))
 		}
 	}
 	time.Sleep(50 * time.Millisecond)

@@ -50,12 +50,12 @@ func WithTimeout(d time.Duration) Option {
 // combined with ondari.ClientOptions when there are several; nil means the
 // defaults of ondari.NewClient. opts configure the TCP connection.
 //
-// Dial is ondari.Dial with a [Dialer], so ondari.WithReconnect in protocol
+// Dial is ondari.Connect with a [Dialer], so ondari.WithReconnect in protocol
 // makes the client dial address again, with opts, when the connection
-// breaks. Dial fails like ondari.Dial does: when the first connection
+// breaks. Dial fails like ondari.Connect does: when the first connection
 // cannot be made (see [Dialer.Dial]) or the protocol is invalid.
 func Dial(ctx context.Context, address string, protocol ondari.ClientOption, opts ...Option) (*ondari.Client, error) {
-	return ondari.Dial(ctx, NewDialer(address, opts...), clientOptions(protocol)...)
+	return ondari.Connect(ctx, NewDialer(address, opts...), clientOptions(protocol)...)
 }
 
 // DialTLS is [Dial] over TLS, configured by tlsOpts, with the default
@@ -91,7 +91,7 @@ func dial(ctx context.Context, address string, opts ...Option) (net.Conn, error)
 	return (&tls.Dialer{Config: tlsCfg}).DialContext(ctx, "tcp", address)
 }
 
-// Dialer opens TCP connections to Address with Options. It implements ondari.Dialer, so it can be given to ondari.Dial to open
+// Dialer opens TCP connections to Address with Options. It implements ondari.Opener, so it can be given to ondari.Connect to open
 // and reopen connections. The options are applied again on every dial, so
 // files given to TLS options are read again each time. A Dialer is safe for
 // concurrent use as long as its fields are not changed.
@@ -120,6 +120,11 @@ func (d *Dialer) Dial(ctx context.Context) (io.ReadWriteCloser, error) {
 		return nil, err
 	}
 	return conn, nil
+}
+
+// Open calls [Dialer.Dial]. With it, a Dialer implements ondari.Opener.
+func (d *Dialer) Open(ctx context.Context) (io.ReadWriteCloser, error) {
+	return d.Dial(ctx)
 }
 
 // ListenOption configures [Listen].

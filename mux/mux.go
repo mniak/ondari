@@ -19,7 +19,7 @@ var (
 	// a requester stores when its channel fails: a read or write error, an
 	// interrupted request in [Sequential], or a response without a pending
 	// request in [Pipelined]. A broken requester stays broken; every later
-	// [Requester.Do] fails with [ErrNotSent].
+	// [Requester.Send] fails with [ErrNotSent].
 	ErrBroken = errors.New("mux: connection is unusable")
 
 	// ErrShortFrame is wrapped by the error [Prefix] returns from Unwrap
@@ -110,12 +110,12 @@ func (l Link) logger() *slog.Logger {
 // Requester is the client end of a link. It sends requests and returns
 // their responses. All methods are safe for concurrent use.
 type Requester interface {
-	// Do sends request and waits for its response, until ctx ends. The
+	// Send sends request and waits for its response, until ctx ends. The
 	// request is the payload only; the requester adds any tag.
 	// Every error the built-in requesters return matches either
 	// [ErrNotSent] or [ErrNoResponse] with errors.Is, and also keeps its
 	// cause.
-	Do(ctx context.Context, request []byte) ([]byte, error)
+	Send(ctx context.Context, request []byte) ([]byte, error)
 
 	// Err returns nil while the requester is usable. Afterwards it returns
 	// [ErrClosed] if it was closed, or an error wrapping [ErrBroken] and

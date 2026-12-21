@@ -47,7 +47,7 @@ func newDialer(t *testing.T, handler ondari.Handler, opts ...ondari.ServeOption)
 	return d
 }
 
-func (d *dialer) Dial(ctx context.Context) (io.ReadWriteCloser, error) {
+func (d *dialer) Open(ctx context.Context) (io.ReadWriteCloser, error) {
 	d.dials.Add(1)
 	if d.fail.Load() {
 		return nil, errors.New("unreachable")
@@ -86,24 +86,24 @@ func TestReconnectNeedsADialer(t *testing.T) {
 
 	_, err := ondari.NewClient(a, ondari.WithReconnect(nil))
 
-	assert.ErrorIs(t, err, ondari.ErrNeedsDialer)
+	assert.ErrorIs(t, err, ondari.ErrNeedsOpener)
 	_, err = a.Write([]byte("x"))
 	assert.Error(t, err)
 }
 
 func TestDialFailures(t *testing.T) {
-	_, err := ondari.Dial(context.Background(), nil)
+	_, err := ondari.Connect(context.Background(), nil)
 	assert.Error(t, err)
 
-	_, err = ondari.Dial(context.Background(), ondari.DialerFunc(func(context.Context) (io.ReadWriteCloser, error) {
+	_, err = ondari.Connect(context.Background(), ondari.OpenerFunc(func(context.Context) (io.ReadWriteCloser, error) {
 		return nil, errors.New("unreachable")
 	}), ondari.WithReconnect(nil))
 	assert.EqualError(t, err, "unreachable")
 
-	_, err = ondari.Dial(context.Background(), ondari.DialerFunc(func(context.Context) (io.ReadWriteCloser, error) { return nil, nil }))
+	_, err = ondari.Connect(context.Background(), ondari.OpenerFunc(func(context.Context) (io.ReadWriteCloser, error) { return nil, nil }))
 	assert.Error(t, err)
 
-	_, err = ondari.Dial(context.Background(), ondari.DialerFunc(func(context.Context) (io.ReadWriteCloser, error) {
+	_, err = ondari.Connect(context.Background(), ondari.OpenerFunc(func(context.Context) (io.ReadWriteCloser, error) {
 		a, _ := channel.Pipe()
 		return a, nil
 	}), ondari.WithMux(nil))
@@ -112,12 +112,12 @@ func TestDialFailures(t *testing.T) {
 
 func TestDialWithoutReconnectStaysBroken(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged)
+	c, err := ondari.Connect(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer c.Close()
 
 	d.drop(t)
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 
 	assert.ErrorIs(t, err, ondari.ErrNotSent)
 	assert.ErrorIs(t, err, mux.ErrBroken)
@@ -127,13 +127,13 @@ func TestDialWithoutReconnectStaysBroken(t *testing.T) {
 
 func TestReconnectAfterADrop(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 
 	for range 3 {
 		d.drop(t)
-		got, err := c.Do(context.Background(), []byte("x"))
+		got, err := c.Send(context.Background(), []byte("x"))
 		require.NoError(t, err)
 		assert.Equal(t, "X", string(got))
 		assert.NoError(t, c.Err())
@@ -143,7 +143,7 @@ func TestReconnectAfterADrop(t *testing.T) {
 
 func TestReconnectDialsOnceForManyRequests(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 	d.drop(t)
@@ -153,7 +153,7 @@ func TestReconnectDialsOnceForManyRequests(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got, err := c.Do(context.Background(), []byte("x"))
+			got, err := c.Send(context.Background(), []byte("x"))
 			assert.NoError(t, err)
 			assert.Equal(t, "X", string(got))
 		}()
@@ -178,11 +178,11 @@ func TestReconnectNeverRepeatsARequestThatMayHaveBeenSent(t *testing.T) {
 		}()
 		return client, nil
 	}
-	c, err := ondari.Dial(context.Background(), ondari.DialerFunc(dial), tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Connect(context.Background(), ondari.OpenerFunc(dial), tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 
-	_, err = c.Do(context.Background(), []byte("debit"))
+	_, err = c.Send(context.Background(), []byte("debit"))
 
 	assert.ErrorIs(t, err, ondari.ErrNoResponse)
 	assert.Equal(t, int32(1), received.Load())
@@ -192,18 +192,18 @@ func TestReconnectNeverRepeatsARequestThatMayHaveBeenSent(t *testing.T) {
 func TestReconnectWithSequentialMux(t *testing.T) {
 	protocol := ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE))
 	d := newDialer(t, upper, protocol)
-	c, err := ondari.Dial(context.Background(), d, protocol, ondari.WithReconnect(nil))
+	c, err := ondari.Connect(context.Background(), d, protocol, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 
 	d.mu.Lock()
 	d.conns[0].Close()
 	d.mu.Unlock()
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 	if err != nil {
 		assert.ErrorIs(t, err, ondari.ErrNoResponse)
 	}
-	got, err := c.Do(context.Background(), []byte("y"))
+	got, err := c.Send(context.Background(), []byte("y"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "Y", string(got))
@@ -211,25 +211,25 @@ func TestReconnectWithSequentialMux(t *testing.T) {
 
 func TestReconnectBackoff(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(ondari.ConstantBackoff(150*time.Millisecond)))
+	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(ondari.ConstantBackoff(150*time.Millisecond)))
 	require.NoError(t, err)
 	defer c.Close()
 
 	d.fail.Store(true)
 	d.drop(t)
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 	assert.ErrorIs(t, err, ondari.ErrNotSent)
 	assert.ErrorIs(t, err, ondari.ErrUnavailable)
 	assert.ErrorContains(t, err, "unreachable")
 	assert.Equal(t, int32(2), d.dials.Load())
 
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 	assert.ErrorIs(t, err, ondari.ErrUnavailable)
 	assert.Equal(t, int32(2), d.dials.Load())
 
 	d.fail.Store(false)
 	assert.Eventually(t, func() bool {
-		got, err := c.Do(context.Background(), []byte("x"))
+		got, err := c.Send(context.Background(), []byte("x"))
 		return err == nil && string(got) == "X"
 	}, 2*time.Second, 20*time.Millisecond)
 	assert.Equal(t, int32(3), d.dials.Load())
@@ -237,14 +237,14 @@ func TestReconnectBackoff(t *testing.T) {
 
 func TestReconnectWithoutBackoffRetriesEveryRequest(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 
 	d.fail.Store(true)
 	d.drop(t)
 	for range 3 {
-		_, err = c.Do(context.Background(), []byte("x"))
+		_, err = c.Send(context.Background(), []byte("x"))
 		assert.ErrorIs(t, err, ondari.ErrUnavailable)
 	}
 	assert.Equal(t, int32(4), d.dials.Load())
@@ -252,12 +252,12 @@ func TestReconnectWithoutBackoffRetriesEveryRequest(t *testing.T) {
 
 func TestReconnectingClientClose(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 
 	require.NoError(t, c.Close())
 	require.NoError(t, c.Close())
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 
 	assert.ErrorIs(t, err, ondari.ErrNotSent)
 	assert.ErrorIs(t, err, ondari.ErrClosed)
@@ -281,14 +281,14 @@ func TestReconnectHonoursTheContextWhileDialing(t *testing.T) {
 		}
 		return nil, ctx.Err()
 	}
-	c, err := ondari.Dial(context.Background(), ondari.DialerFunc(dial), tagged, ondari.WithReconnect(ondari.ConstantBackoff(time.Hour)))
+	c, err := ondari.Connect(context.Background(), ondari.OpenerFunc(dial), tagged, ondari.WithReconnect(ondari.ConstantBackoff(time.Hour)))
 	require.NoError(t, err)
 	defer c.Close()
 
 	attempt := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		defer cancel()
-		_, err := c.Do(ctx, []byte("x"))
+		_, err := c.Send(ctx, []byte("x"))
 		return err
 	}
 	require.Eventually(t, func() bool {

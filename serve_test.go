@@ -103,7 +103,7 @@ func TestServeHandlesManyChannelsAtOnce(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				in := fmt.Sprintf("c%d-r%d", client, req)
-				got, err := c.Do(context.Background(), []byte(in))
+				got, err := c.Send(context.Background(), []byte(in))
 				assert.NoError(t, err)
 				assert.Equal(t, strings.ToUpper(in), string(got))
 			}()
@@ -125,7 +125,7 @@ func TestServeChannelsAreIndependent(t *testing.T) {
 	c, err := ondari.NewClient(acceptor.connect(t), lp)
 	require.NoError(t, err)
 	defer c.Close()
-	got, err := c.Do(context.Background(), []byte("still alive"))
+	got, err := c.Send(context.Background(), []byte("still alive"))
 	require.NoError(t, err)
 	assert.Equal(t, "STILL ALIVE", string(got))
 }
@@ -139,7 +139,7 @@ func TestServeShutdownClosesEveryChannel(t *testing.T) {
 		c, err := ondari.NewClient(acceptor.connect(t))
 		require.NoError(t, err)
 		defer c.Close()
-		_, err = c.Do(context.Background(), []byte("up"))
+		_, err = c.Send(context.Background(), []byte("up"))
 		require.NoError(t, err)
 		clients = append(clients, c)
 	}
@@ -154,7 +154,7 @@ func TestServeShutdownClosesEveryChannel(t *testing.T) {
 	}
 	assert.GreaterOrEqual(t, acceptor.closes.Load(), int32(1))
 	for _, c := range clients {
-		_, err := c.Do(context.Background(), []byte("down"))
+		_, err := c.Send(context.Background(), []byte("down"))
 		assert.Error(t, err)
 	}
 }
@@ -174,7 +174,7 @@ func TestServeWaitsForHandlersThatObserveCancellation(t *testing.T) {
 	c, err := ondari.NewClient(acceptor.connect(t), ondari.WithMux(mux.TagPrefix(4)))
 	require.NoError(t, err)
 	defer c.Close()
-	go c.Do(context.Background(), []byte("hang"))
+	go c.Send(context.Background(), []byte("hang"))
 	<-started
 
 	cancel()
@@ -202,7 +202,7 @@ func TestServeRetriesTemporaryAcceptErrors(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	got, err := c.Do(context.Background(), []byte("after hiccups"))
+	got, err := c.Send(context.Background(), []byte("after hiccups"))
 	require.NoError(t, err)
 	assert.Equal(t, "AFTER HICCUPS", string(got))
 }

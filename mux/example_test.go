@@ -47,7 +47,7 @@ func ExampleSequential() {
 	defer stop()
 
 	for _, word := range []string{"one", "two"} {
-		response, err := requester.Do(context.Background(), []byte(word))
+		response, err := requester.Send(context.Background(), []byte(word))
 		if err != nil {
 			fmt.Println(err)
 			return
@@ -70,7 +70,7 @@ func ExamplePipelined() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			response, err := requester.Do(context.Background(), []byte(word))
+			response, err := requester.Send(context.Background(), []byte(word))
 			if err != nil {
 				responses[i] = err.Error()
 				return
@@ -99,7 +99,7 @@ func ExampleTagPrefix() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			response, err := requester.Do(context.Background(), []byte(word))
+			response, err := requester.Send(context.Background(), []byte(word))
 			if err != nil {
 				order <- err.Error()
 				return
@@ -123,7 +123,7 @@ func ExampleTagged() {
 	requester, stop := connect(strategy, echoUpper)
 	defer stop()
 
-	response, err := requester.Do(context.Background(), []byte("tagged"))
+	response, err := requester.Send(context.Background(), []byte("tagged"))
 	fmt.Println(string(response), err)
 	// Output: TAGGED <nil>
 }
@@ -177,7 +177,7 @@ func ExampleRequester_Close() {
 	requester.Close()
 	fmt.Println(errors.Is(requester.Err(), mux.ErrClosed))
 
-	_, err := requester.Do(context.Background(), []byte("late"))
+	_, err := requester.Send(context.Background(), []byte("late"))
 	fmt.Println(errors.Is(err, mux.ErrNotSent), errors.Is(err, mux.ErrClosed))
 	// Output:
 	// true

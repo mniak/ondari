@@ -25,9 +25,9 @@ func (p *Point) UnmarshalBinary(b []byte) error {
 	return nil
 }
 
-type doerFunc func(context.Context, []byte) ([]byte, error)
+type senderFunc func(context.Context, []byte) ([]byte, error)
 
-func (f doerFunc) Do(ctx context.Context, request []byte) ([]byte, error) { return f(ctx, request) }
+func (f senderFunc) Send(ctx context.Context, request []byte) ([]byte, error) { return f(ctx, request) }
 
 func ExampleBinary() {
 	c := codec.Binary[Point]()
@@ -81,19 +81,19 @@ func ExampleNewClient() {
 		return fmt.Sprintf("x=%d y=%d", p.X, p.Y), nil
 	})
 
-	client := codec.NewClient(doerFunc(handler), codec.Binary[Point](), codec.String())
-	resp, err := client.Do(context.Background(), &Point{X: 5, Y: 7})
+	client := codec.NewClient(senderFunc(handler), codec.Binary[Point](), codec.String())
+	resp, err := client.Send(context.Background(), &Point{X: 5, Y: 7})
 	fmt.Println(resp, err)
 	// Output: x=5 y=7 <nil>
 }
 
-func ExampleClient_Do_errors() {
-	broken := doerFunc(func(context.Context, []byte) ([]byte, error) {
+func ExampleClient_Send_errors() {
+	broken := senderFunc(func(context.Context, []byte) ([]byte, error) {
 		return []byte{1}, nil
 	})
 	client := codec.NewClient(broken, codec.String(), codec.Binary[Point]())
 
-	_, err := client.Do(context.Background(), "hello")
+	_, err := client.Send(context.Background(), "hello")
 	fmt.Println(err)
 	// Output: codec: unmarshal response: point: need 4 bytes
 }

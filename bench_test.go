@@ -30,7 +30,7 @@ func benchmarkClient(b *testing.B, protocol ondari.Option) {
 	b.Run("serial", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := c.Do(ctx, payload); err != nil {
+			if _, err := c.Send(ctx, payload); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -39,7 +39,7 @@ func benchmarkClient(b *testing.B, protocol ondari.Option) {
 		b.ReportAllocs()
 		b.RunParallel(func(pb *testing.PB) {
 			for pb.Next() {
-				if _, err := c.Do(ctx, payload); err != nil {
+				if _, err := c.Send(ctx, payload); err != nil {
 					b.Error(err)
 					return
 				}

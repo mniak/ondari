@@ -23,7 +23,7 @@ protocol := ondari.Options(
 )
 
 client, err := ondari.NewClient(channel, protocol)
-response, err := client.Do(ctx, request)
+response, err := client.Send(ctx, request)
 
 err = ondari.ServeConn(ctx, channel, handler, protocol)
 err = ondari.Serve(ctx, acceptor, handler, protocol)
@@ -52,7 +52,7 @@ implementation is just a converted function:
 | `ondari.Handler` (`mux.Handler`) | `Handle(ctx, request) ([]byte, error)` | `HandlerFunc` |
 | `ondari.Middleware` | `Wrap(next Handler) Handler` | `MiddlewareFunc` |
 | `ondari.ErrorResponder` | `RespondError(ctx, request, err) []byte` | `ErrorResponderFunc` |
-| `ondari.Dialer` | `Dial(ctx) (io.ReadWriteCloser, error)` | `DialerFunc` |
+| `ondari.Opener` | `Open(ctx) (io.ReadWriteCloser, error)` | `OpenerFunc` |
 | `ondari.Backoff` | `Delay(failures int) time.Duration` | `BackoffFunc` |
 | `framing.Factory` | `NewFramer(rw io.ReadWriter) Framer` | `FactoryFunc` |
 | `framing.Observer` | `Observe(dir, frame)` | `ObserverFunc` |
@@ -211,7 +211,7 @@ responsibility of whoever assembles the protocol.
 
 ## Failed requests
 
-Every error from `Client.Do` says whether the request may have reached the peer:
+Every error from `Client.Send` says whether the request may have reached the peer:
 
 | Error | Meaning | Safe to send again |
 |-------|---------|--------------------|
@@ -219,7 +219,7 @@ Every error from `Client.Do` says whether the request may have reached the peer:
 | `ondari.ErrNoResponse` | the request was written, or writing it started, and no response came: the context ended, or the channel broke | only if the operation is idempotent |
 
 ```go
-response, err := client.Do(ctx, request)
+response, err := client.Send(ctx, request)
 switch {
 case errors.Is(err, ondari.ErrNotSent):
     // the peer never saw it
@@ -239,7 +239,7 @@ A client built with `NewClient` lives as long as its channel. To reconnect, give
 the client a way to open channels and ask for it explicitly:
 
 ```go
-client, err := ondari.Dial(ctx, tcp.NewDialer("server.example:1500"), protocol,
+client, err := ondari.Connect(ctx, tcp.NewDialer("server.example:1500"), protocol,
     ondari.WithReconnect(ondari.ExponentialBackoff(100*time.Millisecond, 10*time.Second)),
 )
 ```
@@ -251,23 +251,66 @@ client, err := tcp.Dial(ctx, "server.example:1500",
     ondari.ClientOptions(protocol, ondari.WithReconnect(backoff)))
 ```
 
-- `Dial` opens the first channel right away and fails if it cannot.
-- Without `WithReconnect`, a client from `Dial` behaves like one from `NewClient`.
-- With it, a broken channel is replaced on the next request. Only one dial runs at
+- `Connect` opens the first channel right away and fails if it cannot.
+- Without `WithReconnect`, a client from `Connect` behaves like one from `NewClient`.
+- With it, a broken channel is replaced on the next request. Only one Open runs at
   a time; concurrent requests wait for it.
-- After a failed dial, requests fail with `ErrUnavailable` (also `ErrNotSent`)
-  until the backoff ends. `nil` dials again on every request.
+- After a failed Open, requests fail with `ErrUnavailable` (also `ErrNotSent`)
+  until the backoff ends. `nil` opens again on every request.
 - A request that failed with `ErrNotSent` because the channel had broken is sent
   once on the new channel. A request that may have been sent is never repeated:
   its `ErrNoResponse` reaches the caller.
 - With `Sequential` and `Pipelined`, a broken channel may only show when the next
   request is written, so that request fails with `ErrNoResponse` and the one after
   it reconnects. With tagged muxes the read loop notices first.
-- `WithReconnect` on `NewClient` fails with `ErrNeedsDialer`.
+- `WithReconnect` on `NewClient` fails with `ErrNeedsOpener`.
 
-An `ondari.Dialer` has a `Dial(ctx) (io.ReadWriteCloser, error)` method;
-`*tcp.Dialer` and `*channel.Listener` both implement it, and `ondari.DialerFunc`
+An `ondari.Opener` has an `Open(ctx) (io.ReadWriteCloser, error)` method;
+`*tcp.Dialer` and `*channel.Listener` both implement it, and `ondari.OpenerFunc`
 turns a function into one.
+
+## Opening and accepting channels
+
+Two kinds of values produce channels, whatever the medium:
+
+| Type | Method | Gives | Examples |
+|------|--------|-------|----------|
+| `Opener` | `Open(ctx)` | one new channel now, or an error | a serial port, `*tcp.Dialer`, `*channel.Listener` |
+| `Acceptor` | `Accept()`, `Close()` | the channels that arrive, one per call | `*tcp.Listener`, `*channel.Listener`, `Single(opener)` |
+
+An opener never waits for the channel to become available and never retries: it
+opens or fails. Who calls it again, and when, is up to ondari.
+
+Which side sends requests is a separate choice:
+
+| | Channel at hand | From an `Opener` | From an `Acceptor` |
+|---|---|---|---|
+| Client | `NewClient(ch)` | `Connect(ctx, opener)` | — |
+| Server | `ServeConn(ctx, ch, h)` | `Serve(ctx, Single(opener), h)` | `Serve(ctx, acceptor, h)` |
+
+`Serve` always loops the same way: it calls `Accept` and serves each channel in its
+own goroutine. The acceptor sets the pace. A TCP listener returns every new
+connection, so many run at once. `Single(opener)` hands over one channel at a time:
+its `Accept` waits until the previous channel is closed, then calls `Open`. When
+`Open` fails, the error is temporary, so `Serve` waits and tries again until the
+device comes back:
+
+```go
+port := ondari.OpenerFunc(func(context.Context) (io.ReadWriteCloser, error) {
+    return serial.Open("/dev/ttyUSB0", &serial.Mode{BaudRate: 9600})
+})
+
+client, err := ondari.Connect(ctx, port, protocol, ondari.WithReconnect(backoff))
+
+err = ondari.Serve(ctx, ondari.Single(port), handler, protocol,
+    ondari.WithIdleTimeout(30*time.Second))
+```
+
+Media that fail silently, such as a serial line with no cable, never report an
+error; `WithIdleTimeout` closes the idle channel so `Single` opens it again.
+
+`WithMaxChannels(n)` limits how many channels `Serve` keeps open, with any
+acceptor: once `n` are open it stops calling `Accept` until one closes.
 
 ## Idle timeout
 
@@ -298,12 +341,12 @@ panic recovery and before `WithErrorResponder`, so it sees handler errors; on a
 client, it runs outside `WithRequestTimeout`. `Chain(handler, middleware...)`
 applies them by hand. `Log` records sizes, duration and errors, never contents.
 
-`Forward(doer)` turns anything with a `Do` method, such as a `*Client`, into a
+`Forward(sender)` turns anything with a `Send` method, such as a `*Client`, into a
 handler. A proxy is a server whose handler forwards to a client, and the two sides
 need not speak the same protocol:
 
 ```go
-upstream, err := ondari.Dial(ctx, tcp.NewDialer(backend), backendProtocol, ondari.WithReconnect(nil))
+upstream, err := ondari.Connect(ctx, tcp.NewDialer(backend), backendProtocol, ondari.WithReconnect(nil))
 err = ondari.Serve(ctx, listener, ondari.Forward(upstream), frontProtocol,
     ondari.WithErrorResponder(failureResponse),
 )
@@ -320,7 +363,7 @@ The `channel` package holds utilities that work with any channel:
 | Function | Gives |
 |----------|-------|
 | `Pipe()` | two connected in-memory ends, with read deadlines, so cancellation works as on a socket |
-| `Listen()` | an in-memory `*Listener`: an `Acceptor` for `Serve`, and `Dial` for clients |
+| `Listen()` | an in-memory `*Listener`: an `Acceptor` for `Serve`, and an `Opener` for `Connect` |
 | `Trace(rw, tracer)` | a channel that reports every read, write and close to a `Tracer`, keeping the deadlines of `rw` |
 | `TraceTo(w)` | a `Tracer` that writes each event as hex and quoted text |
 | `TraceToLogger(logger, level)` | a `Tracer` that logs each event; `channel.Event` is a `slog.LogValuer` |
@@ -355,11 +398,11 @@ one side, such as `ondari.WithReconnect`, which makes `tcp.Dial` reconnect. The 
 configure TCP: `tcp.WithTimeout` and `tcp.WithTLS` for `Dial`, the listen options
 for `Serve`.
 
-The pieces work on their own too. `tcp.NewDialer` returns an `ondari.Dialer`
+The pieces work on their own too. `tcp.NewDialer` returns an `ondari.Opener`
 and `tcp.Listen` an `ondari.Acceptor`:
 
 ```go
-client, err := ondari.Dial(ctx, tcp.NewDialer("server.example:1500", tcp.WithTLS()), protocol)
+client, err := ondari.Connect(ctx, tcp.NewDialer("server.example:1500", tcp.WithTLS()), protocol)
 
 ln, err := tcp.Listen(ctx, ":1500",
     tcp.WithServerTLS(
@@ -383,7 +426,7 @@ Client TLS options:
 | `InspectServerCertificate(fn)` | call `fn` with the certificates the server presented, the name they were checked against and the verification error, on every handshake |
 | `MinVersion(v)` | lowest TLS version accepted; TLS 1.2 by default |
 
-`tcp.NewDialer(address, options...)` returns a `*tcp.Dialer`, which implements `ondari.Dialer`.
+`tcp.NewDialer(address, options...)` returns a `*tcp.Dialer`, which implements `ondari.Opener`.
 
 Server TLS options are `Certificate`, `CertificatePEM` and `CertificateFiles` for
 the server identity, `ClientCAsPEM` and `ClientCAsFiles` to verify client
@@ -438,7 +481,7 @@ directions, on either side. Observers see whole frames, tags included.
 
 Everything the package provides is safe for concurrent use:
 
-- `Client.Do`, `Client.Err` and `Client.Close` can be called from any number of
+- `Client.Send`, `Client.Err` and `Client.Close` can be called from any number of
   goroutines, and `Close` can run while requests are in flight.
 - Built-in framers accept concurrent `ReadFrame` calls and concurrent `WriteFrame`
   calls; each call reads or writes one whole frame. Reading and writing proceed

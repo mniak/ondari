@@ -65,7 +65,7 @@ func roundTrip(t *testing.T, address string, opts ...tcp.Option) error {
 	if err != nil {
 		return err
 	}
-	got, err := c.Do(context.Background(), []byte("hello"))
+	got, err := c.Send(context.Background(), []byte("hello"))
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func TestPlainTCP(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got, err := c.Do(context.Background(), []byte("abc"))
+			got, err := c.Send(context.Background(), []byte("abc"))
 			assert.NoError(t, err)
 			assert.Equal(t, "ABC", string(got))
 		}()
@@ -437,10 +437,10 @@ func TestHandshakeTimeoutDoesNotLimitTheConversation(t *testing.T) {
 	c, err := connect(t, address, tcp.WithTLS(tcp.TrustPEM(pki.CAPEM)))
 	require.NoError(t, err)
 
-	_, err = c.Do(context.Background(), []byte("first"))
+	_, err = c.Send(context.Background(), []byte("first"))
 	require.NoError(t, err)
 	time.Sleep(250 * time.Millisecond)
-	got, err := c.Do(context.Background(), []byte("later"))
+	got, err := c.Send(context.Background(), []byte("later"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "LATER", string(got))
@@ -475,7 +475,7 @@ func TestRequestTimeoutOverTCPUsesDeadlines(t *testing.T) {
 	defer c.Close()
 
 	start := time.Now()
-	_, err = c.Do(context.Background(), []byte("slow"))
+	_, err = c.Send(context.Background(), []byte("slow"))
 
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), 3*time.Second)
@@ -495,7 +495,7 @@ func TestListenerLifecycle(t *testing.T) {
 }
 
 var _ ondari.Acceptor = (*tcp.Listener)(nil)
-var _ ondari.Dialer = (*tcp.Dialer)(nil)
+var _ ondari.Opener = (*tcp.Dialer)(nil)
 var _ io.ReadWriteCloser = (net.Conn)(nil)
 
 func TestReconnectAfterTheServerRestarts(t *testing.T) {
@@ -516,15 +516,15 @@ func TestReconnectAfterTheServerRestarts(t *testing.T) {
 	}
 	stop := run(ln)
 
-	c, err := ondari.Dial(context.Background(), tcp.NewDialer(address, tcp.WithTimeout(time.Second)), protocol, ondari.WithReconnect(nil))
+	c, err := ondari.Connect(context.Background(), tcp.NewDialer(address, tcp.WithTimeout(time.Second)), protocol, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
-	got, err := c.Do(context.Background(), []byte("before"))
+	got, err := c.Send(context.Background(), []byte("before"))
 	require.NoError(t, err)
 	assert.Equal(t, "BEFORE", string(got))
 
 	stop()
-	_, err = c.Do(context.Background(), []byte("down"))
+	_, err = c.Send(context.Background(), []byte("down"))
 	assert.Error(t, err)
 
 	ln, err = tcp.Listen(context.Background(), address)
@@ -532,7 +532,7 @@ func TestReconnectAfterTheServerRestarts(t *testing.T) {
 	defer run(ln)()
 
 	assert.Eventually(t, func() bool {
-		got, err := c.Do(context.Background(), []byte("after"))
+		got, err := c.Send(context.Background(), []byte("after"))
 		return err == nil && string(got) == "AFTER"
 	}, 5*time.Second, 20*time.Millisecond)
 }

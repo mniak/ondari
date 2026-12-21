@@ -43,7 +43,7 @@ type Option interface {
 	ServeOption
 }
 
-// ClientOption configures a client created by [NewClient] or [Dial]. Every
+// ClientOption configures a client created by [NewClient] or [Connect]. Every
 // [Option] is a ClientOption.
 type ClientOption interface {
 	applyClient(*clientSettings)
@@ -100,6 +100,7 @@ type serveSettings struct {
 	settings
 	errorResponder ErrorResponder
 	maxHandlers    int
+	maxChannels    int
 }
 
 func (s *serveSettings) link(channel io.ReadWriteCloser) mux.Link {
@@ -139,13 +140,13 @@ func (o serveOption) applyServe(s *serveSettings) { o(s) }
 
 // WithFraming sets how messages are delimited on the channel. The default is
 // [framing.Raw] with a zero buffer size. A nil factory makes [NewClient],
-// [Dial], [Serve] and [ServeConn] fail.
+// [Connect], [Serve] and [ServeConn] fail.
 func WithFraming(f framing.Factory) Option {
 	return sharedOption(func(s *settings) { s.framing = f })
 }
 
 // WithMux sets how responses are matched to requests. The default is
-// [mux.Sequential]. A nil strategy makes [NewClient], [Dial], [Serve] and
+// [mux.Sequential]. A nil strategy makes [NewClient], [Connect], [Serve] and
 // [ServeConn] fail.
 func WithMux(m mux.Strategy) Option {
 	return sharedOption(func(s *settings) { s.mux = m })
@@ -164,7 +165,7 @@ func WithObserver(observers ...framing.Observer) Option {
 	return sharedOption(func(s *settings) { s.observers = append(s.observers, observers...) })
 }
 
-// WithRequestTimeout limits every [Client.Do] call to d, in addition to the
+// WithRequestTimeout limits every [Client.Send] call to d, in addition to the
 // deadline of its context. Zero or a negative d, the default, sets no limit.
 func WithRequestTimeout(d time.Duration) ClientOption {
 	return clientOption(func(s *clientSettings) { s.requestTimeout = d })
@@ -182,10 +183,10 @@ func WithIdleTimeout(d time.Duration) Option {
 	return sharedOption(func(s *settings) { s.idle = d })
 }
 
-// WithReconnect makes a client from [Dial] replace a broken or idle channel on
-// the next request. After a failed dial, requests fail with [ErrUnavailable]
-// until the delay given by b ends; a nil b dials again on every request.
-// [NewClient] fails with [ErrNeedsDialer] when given this option.
+// WithReconnect makes a client from [Connect] replace a broken or idle channel on
+// the next request. After a failed Open, requests fail with [ErrUnavailable]
+// until the delay given by b ends; a nil b opens again on every request.
+// [NewClient] fails with [ErrNeedsOpener] when given this option.
 func WithReconnect(b Backoff) ClientOption {
 	return clientOption(func(s *clientSettings) {
 		s.reconnect = true
@@ -199,6 +200,13 @@ func WithReconnect(b Backoff) ClientOption {
 // strategy.
 func WithMaxConcurrentHandlers(n int) ServeOption {
 	return serveOption(func(s *serveSettings) { s.maxHandlers = n })
+}
+
+// WithMaxChannels limits how many channels [Serve] serves at once; once n are
+// open, Serve stops calling Accept until one of them closes. Zero, the
+// default, sets no limit. It has no effect on [ServeConn].
+func WithMaxChannels(n int) ServeOption {
+	return serveOption(func(s *serveSettings) { s.maxChannels = n })
 }
 
 // WithErrorResponder sends the response returned by r to the peer whenever a

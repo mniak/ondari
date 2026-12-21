@@ -42,7 +42,7 @@ func TestHandlerPanicEndsOnlyItsChannel(t *testing.T) {
 			require.NoError(t, err)
 			defer c.Close()
 
-			_, err = c.Do(context.Background(), []byte("boom"))
+			_, err = c.Send(context.Background(), []byte("boom"))
 
 			assert.Error(t, err)
 			select {
@@ -70,12 +70,12 @@ func TestHandlerPanicWithErrorResponderKeepsTheChannel(t *testing.T) {
 			require.NoError(t, err)
 			defer c.Close()
 
-			got, err := c.Do(context.Background(), []byte("boom"))
+			got, err := c.Send(context.Background(), []byte("boom"))
 			require.NoError(t, err)
 			assert.True(t, errors.Is(seen, ondari.ErrHandlerPanicked))
 			assert.False(t, strings.Contains(string(got), "secret"))
 
-			got, err = c.Do(context.Background(), []byte("fine"))
+			got, err = c.Send(context.Background(), []byte("fine"))
 			require.NoError(t, err)
 			assert.Equal(t, "FINE", string(got))
 		})
@@ -90,13 +90,13 @@ func TestHandlerPanicDoesNotStopServe(t *testing.T) {
 	victim, err := ondari.NewClient(acceptor.connect(t), protocol, ondari.WithRequestTimeout(2*time.Second))
 	require.NoError(t, err)
 	defer victim.Close()
-	_, err = victim.Do(context.Background(), []byte("boom"))
+	_, err = victim.Send(context.Background(), []byte("boom"))
 	assert.Error(t, err)
 
 	other, err := ondari.NewClient(acceptor.connect(t), protocol)
 	require.NoError(t, err)
 	defer other.Close()
-	got, err := other.Do(context.Background(), []byte("still up"))
+	got, err := other.Send(context.Background(), []byte("still up"))
 	require.NoError(t, err)
 	assert.Equal(t, "STILL UP", string(got))
 }
@@ -136,7 +136,7 @@ func TestMaxConcurrentHandlers(t *testing.T) {
 					go func() {
 						defer wg.Done()
 						in := strconv.Itoa(i)
-						got, err := c.Do(context.Background(), []byte(in))
+						got, err := c.Send(context.Background(), []byte(in))
 						assert.NoError(t, err)
 						assert.Equal(t, in, string(got))
 					}()
@@ -178,7 +178,7 @@ func TestMaxConcurrentHandlersStopsReadingInsteadOfQueueing(t *testing.T) {
 	defer c.Close()
 
 	for range 20 {
-		go c.Do(context.Background(), []byte("x"))
+		go c.Send(context.Background(), []byte("x"))
 	}
 	require.Eventually(t, func() bool { return started.Load() == 1 }, 5*time.Second, 5*time.Millisecond)
 	time.Sleep(50 * time.Millisecond)
@@ -207,7 +207,7 @@ func TestMaxConcurrentHandlersStillStopsOnCancel(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 	for range 5 {
-		go c.Do(context.Background(), []byte("x"))
+		go c.Send(context.Background(), []byte("x"))
 	}
 	time.Sleep(50 * time.Millisecond)
 

@@ -157,7 +157,7 @@ func (r *taggedRequester) abandon(tag string, ch chan result) {
 	}
 }
 
-func (r *taggedRequester) Do(ctx context.Context, request []byte) ([]byte, error) {
+func (r *taggedRequester) Send(ctx context.Context, request []byte) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, NotSent(err)
 	}

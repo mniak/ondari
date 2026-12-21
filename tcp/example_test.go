@@ -29,7 +29,7 @@ func ExampleDial() {
 		return
 	}
 	defer client.Close()
-	response, err := client.Do(ctx, []byte("ping"))
+	response, err := client.Send(ctx, []byte("ping"))
 	fmt.Println(string(response), err)
 	// Output: PING <nil>
 }

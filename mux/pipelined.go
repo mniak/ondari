@@ -109,7 +109,7 @@ func (r *pipelinedRequester) release() {
 	}
 }
 
-func (r *pipelinedRequester) Do(ctx context.Context, request []byte) ([]byte, error) {
+func (r *pipelinedRequester) Send(ctx context.Context, request []byte) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, NotSent(err)
 	}

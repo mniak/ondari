@@ -12,51 +12,54 @@ import (
 )
 
 var (
-	// ErrNotSent is wrapped by every error from [Client.Do] for a request that
+	// ErrNotSent is wrapped by every error from [Client.Send] for a request that
 	// was never written to the channel, so sending it again is safe. It is the
 	// same value as [mux.ErrNotSent].
 	ErrNotSent = mux.ErrNotSent
-	// ErrNoResponse is wrapped by every error from [Client.Do] for a request
+	// ErrNoResponse is wrapped by every error from [Client.Send] for a request
 	// that was written, or whose writing started, but got no response, because
 	// the context ended or the channel broke. The peer may have acted on it. It is
 	// the same value as [mux.ErrNoResponse].
 	ErrNoResponse = mux.ErrNoResponse
-	// ErrClosed reports that the client or its channel was closed. [Client.Do]
+	// ErrClosed reports that the client or its channel was closed. [Client.Send]
 	// returns it wrapped in [ErrNotSent] after [Client.Close], and [Client.Err]
 	// returns it after Close. It is the same value as [mux.ErrClosed].
 	ErrClosed = mux.ErrClosed
 	// ErrIdle reports that a channel was closed by [WithIdleTimeout]. On a
-	// client without reconnection, [Client.Do] returns it wrapped in [ErrNotSent];
+	// client without reconnection, [Client.Send] returns it wrapped in [ErrNotSent];
 	// [ServeConn] returns it when its channel was closed for being idle.
 	ErrIdle = errors.New("ondari: connection closed after being idle")
 	// ErrUnavailable reports that a reconnecting client has no channel because
-	// dialing failed. [Client.Do] returns it wrapped in [ErrNotSent], together with
-	// the last dial error, until the [Backoff] delay ends.
+	// opening failed. [Client.Send] returns it wrapped in [ErrNotSent], together with
+	// the last error of Open, until the [Backoff] delay ends.
 	ErrUnavailable = errors.New("ondari: not connected")
-	// ErrNeedsDialer is returned by [NewClient] when given [WithReconnect],
-	// since reconnecting needs a [Dialer]; use [Dial] instead.
-	ErrNeedsDialer  = errors.New("ondari: reconnecting needs a dialer, use Dial")
-	errNilDialer    = errors.New("ondari: nil dialer")
+	// ErrNeedsOpener is returned by [NewClient] when given [WithReconnect],
+	// since reconnecting needs an [Opener]; use [Connect] instead.
+	ErrNeedsOpener  = errors.New("ondari: reconnecting needs an opener, use Connect")
+	errNilOpener    = errors.New("ondari: nil opener")
 	errInvalidSetup = errors.New("ondari: framing and mux must not be nil")
 )
 
-// Dialer opens new channels. Dial must honor ctx, and must return either a
-// non-nil channel or an error. [Dial] calls it to open the first channel and,
-// with [WithReconnect], to replace broken ones; only one call runs at a time
-// per client. [*github.com/mniak/ondari/channel.Listener] and
+// Opener opens a new channel each time Open is called. Open must honor ctx,
+// must return either a non-nil channel or an error, and should not retry or
+// wait for the channel to become available: the caller decides when to call
+// again. [Connect] calls it to open the first channel and, with
+// [WithReconnect], to replace broken ones, one call at a time per client.
+// [Single] turns an Opener into an [Acceptor] for [Serve].
+// [*github.com/mniak/ondari/channel.Listener] and
 // [*github.com/mniak/ondari/tcp.Dialer] implement it.
-type Dialer interface {
-	Dial(ctx context.Context) (io.ReadWriteCloser, error)
+type Opener interface {
+	Open(ctx context.Context) (io.ReadWriteCloser, error)
 }
 
-// DialerFunc is a function that implements [Dialer].
-type DialerFunc func(ctx context.Context) (io.ReadWriteCloser, error)
+// OpenerFunc is a function that implements [Opener].
+type OpenerFunc func(ctx context.Context) (io.ReadWriteCloser, error)
 
-// Dial calls f(ctx).
-func (f DialerFunc) Dial(ctx context.Context) (io.ReadWriteCloser, error) { return f(ctx) }
+// Open calls f(ctx).
+func (f OpenerFunc) Open(ctx context.Context) (io.ReadWriteCloser, error) { return f(ctx) }
 
 // Backoff decides how long a reconnecting client waits after failures
-// consecutive failed dials (starting at 1) before dialing again. During that
+// consecutive failed calls to Open (starting at 1) before opening again. During that
 // time requests fail at once with [ErrUnavailable]. See [WithReconnect].
 type Backoff interface {
 	Delay(failures int) time.Duration
@@ -94,16 +97,16 @@ type connection struct {
 
 // Client sends requests over a channel and returns their responses,
 // correlating them with the configured mux strategy. Create one with
-// [NewClient] or [Dial]; the zero value is not usable.
+// [NewClient] or [Connect]; the zero value is not usable.
 //
 // A Client is safe for concurrent use by multiple goroutines. Whether requests
 // travel concurrently on the channel depends on the mux strategy: with
 // [mux.Sequential] they queue in arrival order.
 type Client struct {
 	s       *clientSettings
-	dial    Dialer
+	opener  Opener
 	handler Handler
-	dialing chan struct{}
+	opening chan struct{}
 
 	mu       sync.Mutex
 	current  *connection
@@ -118,7 +121,7 @@ type Client struct {
 // request fails with [ErrNotSent] and [Client.Err] reports why.
 //
 // NewClient fails if channel is nil, if [WithFraming] or [WithMux] were given
-// nil, if the mux strategy refuses the channel, or with [ErrNeedsDialer] if
+// nil, if the mux strategy refuses the channel, or with [ErrNeedsOpener] if
 // [WithReconnect] was given. Except when channel is nil, the channel is closed
 // when NewClient fails.
 func NewClient(channel io.ReadWriteCloser, opts ...ClientOption) (*Client, error) {
@@ -132,35 +135,35 @@ func NewClient(channel io.ReadWriteCloser, opts ...ClientOption) (*Client, error
 	}
 	if s.reconnect {
 		channel.Close()
-		return nil, ErrNeedsDialer
+		return nil, ErrNeedsOpener
 	}
 	return newClient(s, nil, channel)
 }
 
-// Dial opens a channel with dial and returns a client that sends requests over
-// it, configured by opts. It fails if dial is nil, if [WithFraming] or
-// [WithMux] were given nil, if the first dial fails or returns a nil channel,
+// Connect opens a channel with opener and returns a client that sends requests
+// over it, configured by opts. It fails if opener is nil, if [WithFraming] or
+// [WithMux] were given nil, if the first Open fails or returns a nil channel,
 // or if the mux strategy refuses the channel.
 //
 // Without [WithReconnect] the client behaves like one from [NewClient]. With
-// it, a broken or idle channel is replaced by calling dial again on the next
+// it, a broken or idle channel is replaced by calling Open again on the next
 // request.
-func Dial(ctx context.Context, dial Dialer, opts ...ClientOption) (*Client, error) {
-	if dial == nil {
-		return nil, errNilDialer
+func Connect(ctx context.Context, opener Opener, opts ...ClientOption) (*Client, error) {
+	if opener == nil {
+		return nil, errNilOpener
 	}
 	s := newClientSettings(opts)
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	channel, err := dial.Dial(ctx)
+	channel, err := opener.Open(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if channel == nil {
-		return nil, errors.New("ondari: dialer returned a nil channel")
+		return nil, errors.New("ondari: opener returned a nil channel")
 	}
-	return newClient(s, dial, channel)
+	return newClient(s, opener, channel)
 }
 
 func (s *clientSettings) validate() error {
@@ -170,14 +173,14 @@ func (s *clientSettings) validate() error {
 	return nil
 }
 
-func newClient(s *clientSettings, dial Dialer, channel io.ReadWriteCloser) (*Client, error) {
-	c := &Client{s: s, dial: dial, dialing: make(chan struct{}, 1)}
+func newClient(s *clientSettings, opener Opener, channel io.ReadWriteCloser) (*Client, error) {
+	c := &Client{s: s, opener: opener, opening: make(chan struct{}, 1)}
 	conn, err := c.open(channel)
 	if err != nil {
 		return nil, err
 	}
 	c.current = conn
-	c.handler = Chain(HandlerFunc(c.do), s.middleware...)
+	c.handler = Chain(HandlerFunc(c.send), s.middleware...)
 	return c, nil
 }
 
@@ -197,7 +200,7 @@ func (c *Client) open(channel io.ReadWriteCloser) (*connection, error) {
 	return conn, nil
 }
 
-// Do sends request and waits for its response. If [WithRequestTimeout] was
+// Send sends request and waits for its response. If [WithRequestTimeout] was
 // set, ctx is limited by that timeout, inside any middleware from
 // [WithMiddleware], which runs around the call.
 //
@@ -212,8 +215,8 @@ func (c *Client) open(channel io.ReadWriteCloser) (*connection, error) {
 // once more on a new channel. A request that may have been sent is never
 // repeated.
 //
-// Do is safe for concurrent use, including concurrently with [Client.Close].
-func (c *Client) Do(ctx context.Context, request []byte) ([]byte, error) {
+// Send is safe for concurrent use, including concurrently with [Client.Close].
+func (c *Client) Send(ctx context.Context, request []byte) ([]byte, error) {
 	if c.s.requestTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.s.requestTimeout)
@@ -222,12 +225,12 @@ func (c *Client) Do(ctx context.Context, request []byte) ([]byte, error) {
 	return c.handler.Handle(ctx, request)
 }
 
-func (c *Client) do(ctx context.Context, request []byte) ([]byte, error) {
+func (c *Client) send(ctx context.Context, request []byte) ([]byte, error) {
 	conn, err := c.acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
-	response, err := conn.requester.Do(ctx, request)
+	response, err := conn.requester.Send(ctx, request)
 	conn.watch.end()
 	if err == nil || !c.s.reconnect || !errors.Is(err, ErrNotSent) || conn.requester.Err() == nil || ctx.Err() != nil {
 		return response, err
@@ -236,7 +239,7 @@ func (c *Client) do(ctx context.Context, request []byte) ([]byte, error) {
 	if retryErr != nil {
 		return nil, retryErr
 	}
-	response, err = conn.requester.Do(ctx, request)
+	response, err = conn.requester.Send(ctx, request)
 	conn.watch.end()
 	return response, err
 }
@@ -265,7 +268,7 @@ func (c *Client) acquire(ctx context.Context) (*connection, error) {
 		}
 		c.mu.Unlock()
 
-		if err := c.redial(ctx, conn); err != nil {
+		if err := c.reopen(ctx, conn); err != nil {
 			return nil, err
 		}
 	}
@@ -281,13 +284,13 @@ func (c *Client) brokenErr(conn *connection) error {
 	return ErrClosed
 }
 
-func (c *Client) redial(ctx context.Context, stale *connection) error {
+func (c *Client) reopen(ctx context.Context, stale *connection) error {
 	select {
-	case c.dialing <- struct{}{}:
+	case c.opening <- struct{}{}:
 	case <-ctx.Done():
 		return mux.NotSent(ctx.Err())
 	}
-	defer func() { <-c.dialing }()
+	defer func() { <-c.opening }()
 
 	c.mu.Lock()
 	replaced := c.current != stale || c.closed
@@ -328,12 +331,12 @@ func (c *Client) redial(ctx context.Context, stale *connection) error {
 }
 
 func (c *Client) connect(ctx context.Context) (*connection, error) {
-	channel, err := c.dial.Dial(ctx)
+	channel, err := c.opener.Open(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if channel == nil {
-		return nil, errors.New("ondari: dialer returned a nil channel")
+		return nil, errors.New("ondari: opener returned a nil channel")
 	}
 	return c.open(channel)
 }

@@ -32,15 +32,15 @@
 //
 // # Quick start: client
 //
-// [NewClient] wraps a channel that is already open; [Dial] opens channels
-// through a [Dialer] and can reconnect with [WithReconnect]:
+// [NewClient] wraps a channel that is already open; [Connect] opens channels
+// through an [Opener] and can reconnect with [WithReconnect]:
 //
 //	client, err := ondari.NewClient(conn, protocol)
 //	if err != nil {
 //		return err
 //	}
 //	defer client.Close()
-//	response, err := client.Do(ctx, []byte("hello"))
+//	response, err := client.Send(ctx, []byte("hello"))
 //
 // Typed messages go through [github.com/mniak/ondari/codec.NewClient].
 //
@@ -55,6 +55,19 @@
 //	})
 //	err := ondari.Serve(ctx, listener, handler, protocol)
 //
+// A channel that can only be open once, such as a serial port, is served
+// with [Single], which opens it again whenever the previous one closes:
+//
+//	err := ondari.Serve(ctx, ondari.Single(port), handler, protocol)
+//
+// # Openers and acceptors
+//
+// An [Opener] opens one channel when asked, or fails; it never waits or
+// retries. An [Acceptor] hands over channels as they arrive. Clients use
+// openers through [Connect]; servers use acceptors through [Serve], and
+// [Single] adapts an opener for them. None of this assumes a network: an
+// opener may open a serial port, a pipe or an in-memory channel.
+//
 // Typed handlers are built with [github.com/mniak/ondari/codec.Handler].
 //
 // # Interfaces and functions
@@ -62,8 +75,8 @@
 // Every extension point is an interface with a single method, paired with a
 // function type that implements it, as [net/http.Handler] is paired with
 // [net/http.HandlerFunc]: [Handler] and [HandlerFunc], [Middleware] and
-// [MiddlewareFunc], [ErrorResponder] and [ErrorResponderFunc], [Dialer] and
-// [DialerFunc], [Backoff] and [BackoffFunc]. The subpackages follow the same
+// [MiddlewareFunc], [ErrorResponder] and [ErrorResponderFunc], [Opener] and
+// [OpenerFunc], [Backoff] and [BackoffFunc]. The subpackages follow the same
 // rule. Types with state implement the interface, and a converted function is
 // enough for anything else.
 //
@@ -72,12 +85,12 @@
 // A [Middleware] wraps a [Handler]. The same middleware works on both sides,
 // because a client wraps its requests like a handler. [WithMiddleware] installs
 // middleware, [Chain] applies it by hand, and [Timeout] and [Log] are provided.
-// [Forward] turns any [Doer], such as a [*Client], into a handler, which makes
+// [Forward] turns any [Sender], such as a [*Client], into a handler, which makes
 // a proxy a server whose handler forwards to a client.
 //
 // # Error semantics
 //
-// Every error returned by [Client.Do] says whether the request may have reached
+// Every error returned by [Client.Send] says whether the request may have reached
 // the peer:
 //
 //   - [ErrNotSent]: nothing was written. The client was closed or broken, the
@@ -89,19 +102,19 @@
 //
 // Test for them with [errors.Is]. The original cause is kept, so
 // errors.Is(err, context.DeadlineExceeded) still works. [ErrClosed], [ErrIdle]
-// and [ErrUnavailable] are reported wrapped in [ErrNotSent] by [Client.Do].
+// and [ErrUnavailable] are reported wrapped in [ErrNotSent] by [Client.Send].
 //
 // # Reconnecting and idle timeout
 //
-// With [WithReconnect], a client created by [Dial] replaces a broken channel on
-// the next request; only one dial runs at a time, and a request that failed
+// With [WithReconnect], a client created by [Connect] replaces a broken channel on
+// the next request; only one Open runs at a time, and a request that failed
 // with [ErrNotSent] because the channel had broken is sent once more on the new
 // channel. A request that may have been sent is never repeated.
 // [WithIdleTimeout] closes channels that had no request in flight for a while.
 //
 // # Concurrency
 //
-// [Client.Do], [Client.Err] and [Client.Close] are safe for concurrent use, and
+// [Client.Send], [Client.Err] and [Client.Close] are safe for concurrent use, and
 // Close may run while requests are in flight. Options, framing factories, mux
 // strategies and codecs are plain values that may be shared by any number of
 // channels. Handlers must be safe for concurrent calls, since [Serve] and most

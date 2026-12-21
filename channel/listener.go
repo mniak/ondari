@@ -15,8 +15,8 @@ var ErrListenerClosed = errors.New("channel: listener closed")
 // creates a [Pipe] and hands one end to a pending [Listener.Accept] and the
 // other to the caller, so no network is involved.
 //
-// A Listener satisfies the acceptor expected by ondari.Serve, and its Dial
-// method fits ondari.Dialer. It is safe for concurrent use: any number of
+// A Listener satisfies the acceptor expected by ondari.Serve, and its Open
+// method fits ondari.Opener. It is safe for concurrent use: any number of
 // goroutines may call Accept, Dial and Close at the same time.
 //
 // Create a Listener with [Listen]; the zero value is not usable.
@@ -49,9 +49,6 @@ func (l *Listener) Accept() (io.ReadWriteCloser, error) {
 // blocks until a call to [Listener.Accept] takes the other end. It returns
 // [ErrListenerClosed] if the listener is or becomes closed, and ctx.Err()
 // if ctx ends first; in both cases no connection is made.
-//
-// With this method, a Listener implements ondari.Dialer, so l can be passed
-// to ondari.Dial directly.
 func (l *Listener) Dial(ctx context.Context) (io.ReadWriteCloser, error) {
 	client, server := Pipe()
 	select {
@@ -70,4 +67,10 @@ func (l *Listener) Dial(ctx context.Context) (io.ReadWriteCloser, error) {
 func (l *Listener) Close() error {
 	l.once.Do(func() { close(l.done) })
 	return nil
+}
+
+// Open calls [Listener.Dial]. With it, a Listener implements ondari.Opener,
+// so l can be passed to ondari.Connect directly.
+func (l *Listener) Open(ctx context.Context) (io.ReadWriteCloser, error) {
+	return l.Dial(ctx)
 }

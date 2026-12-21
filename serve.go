@@ -8,10 +8,11 @@ import (
 	"time"
 )
 
-// Acceptor hands over channels to [Serve]. Close must unblock a pending
-// Accept. An Accept error with a Temporary method that returns true is retried
+// Acceptor hands over channels to [Serve], one per call to Accept, as they
+// arrive. Close must unblock a pending Accept. An Accept error with a Temporary method that returns true is retried
 // after a growing delay; any other error ends [Serve].
-// [*github.com/mniak/ondari/channel.Listener] and tcp.Listener implement it.
+// [*github.com/mniak/ondari/channel.Listener] and tcp.Listener implement it,
+// and [Single] turns an [Opener] into one.
 type Acceptor interface {
 	Accept() (io.ReadWriteCloser, error)
 	Close() error
@@ -20,6 +21,10 @@ type Acceptor interface {
 // Serve accepts channels from acceptor and serves each one in its own
 // goroutine with handler, as [ServeConn] would, until ctx ends or Accept fails
 // with an error that is not temporary.
+//
+// The acceptor sets the pace: Serve calls Accept again as soon as a channel is
+// handed over, so a listener serves many channels at once, while [Single]
+// serves one at a time. [WithMaxChannels] limits how many are open.
 //
 // Serve always closes acceptor before returning, and closes every channel it
 // accepted. It waits for the goroutines serving them to finish, so handlers
@@ -68,10 +73,29 @@ func (srv *server) run(parent context.Context, acceptor Acceptor) error {
 		wg.Wait()
 	}()
 
+	var slots chan struct{}
+	if n := srv.settings.maxChannels; n > 0 {
+		slots = make(chan struct{}, n)
+	}
 	log := srv.settings.log()
 	var delay time.Duration
 	for {
+		if slots != nil {
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				return parent.Err()
+			}
+		}
+		release := func() {
+			if slots != nil {
+				<-slots
+			}
+		}
 		channel, err := acceptor.Accept()
+		if err != nil {
+			release()
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return parent.Err()
@@ -93,12 +117,14 @@ func (srv *server) run(parent context.Context, acceptor Acceptor) error {
 		delay = 0
 
 		if !srv.track(channel) {
+			release()
 			channel.Close()
 			return parent.Err()
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer release()
 			defer srv.untrack(channel)
 			if err := srv.serveChannel(ctx, channel); err != nil && !errors.Is(err, context.Canceled) {
 				log.Debug("channel ended", "error", err)

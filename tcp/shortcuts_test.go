@@ -60,7 +60,7 @@ func TestServeAndDial(t *testing.T) {
 	c := dialEventually(t, func() (*ondari.Client, error) {
 		return tcp.Dial(context.Background(), address, protocol, tcp.WithTimeout(time.Second))
 	})
-	got, err := c.Do(context.Background(), []byte("abc"))
+	got, err := c.Send(context.Background(), []byte("abc"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "ABC", string(got))
@@ -77,7 +77,7 @@ func TestServeTLSAndDialTLS(t *testing.T) {
 	c := dialEventually(t, func() (*ondari.Client, error) {
 		return tcp.DialTLS(context.Background(), address, protocol, tcp.TrustPEM(pki.CAPEM))
 	})
-	got, err := c.Do(context.Background(), []byte("abc"))
+	got, err := c.Send(context.Background(), []byte("abc"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "ABC", string(got))
@@ -106,12 +106,12 @@ func TestDialWithReconnect(t *testing.T) {
 		return tcp.Dial(context.Background(), address, ondari.ClientOptions(protocol, ondari.WithReconnect(nil)))
 	})
 	stop()
-	_, err := c.Do(context.Background(), []byte("down"))
+	_, err := c.Send(context.Background(), []byte("down"))
 	assert.Error(t, err)
 
 	defer start()()
 	assert.Eventually(t, func() bool {
-		got, err := c.Do(context.Background(), []byte("up"))
+		got, err := c.Send(context.Background(), []byte("up"))
 		return err == nil && string(got) == "UP"
 	}, 5*time.Second, 20*time.Millisecond)
 }
@@ -125,7 +125,7 @@ func TestShortcutsWithoutProtocol(t *testing.T) {
 	c := dialEventually(t, func() (*ondari.Client, error) {
 		return tcp.Dial(context.Background(), address, nil)
 	})
-	got, err := c.Do(context.Background(), []byte("abc"))
+	got, err := c.Send(context.Background(), []byte("abc"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "ABC", string(got))

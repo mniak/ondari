@@ -88,7 +88,7 @@ func TestRoundTripAllStrategies(t *testing.T) {
 			f := start(t, strategy, upper)
 
 			for _, in := range []string{"hello", "", "world"} {
-				got, err := f.requester.Do(context.Background(), []byte(in))
+				got, err := f.requester.Send(context.Background(), []byte(in))
 				require.NoError(t, err)
 				assert.Equal(t, strings.ToUpper(in), string(got))
 			}
@@ -112,7 +112,7 @@ func TestConcurrentRequestsAllStrategies(t *testing.T) {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					got, err := f.requester.Do(context.Background(), []byte(strconv.Itoa(i)))
+					got, err := f.requester.Send(context.Background(), []byte(strconv.Itoa(i)))
 					if err != nil {
 						errs <- err
 						return
@@ -151,7 +151,7 @@ func TestSequentialNeverOverlapsRequests(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := f.requester.Do(context.Background(), []byte("x"))
+			_, err := f.requester.Send(context.Background(), []byte("x"))
 			assert.NoError(t, err)
 		}()
 	}
@@ -172,10 +172,10 @@ func TestSequentialTimeoutBreaksTheConnection(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err := f.requester.Do(ctx, []byte("slow"))
+	_, err := f.requester.Send(ctx, []byte("slow"))
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 
-	_, err = f.requester.Do(context.Background(), []byte("next"))
+	_, err = f.requester.Send(context.Background(), []byte("next"))
 	assert.ErrorIs(t, err, mux.ErrBroken)
 }
 
@@ -190,19 +190,19 @@ func TestSequentialCancelWhileWaitingForTurnKeepsTheConnection(t *testing.T) {
 
 	slow := make(chan error, 1)
 	go func() {
-		_, err := f.requester.Do(context.Background(), []byte("slow"))
+		_, err := f.requester.Send(context.Background(), []byte("slow"))
 		slow <- err
 	}()
 	time.Sleep(50 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err := f.requester.Do(ctx, []byte("waiting"))
+	_, err := f.requester.Send(ctx, []byte("waiting"))
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 
 	close(release)
 	require.NoError(t, <-slow)
-	got, err := f.requester.Do(context.Background(), []byte("after"))
+	got, err := f.requester.Send(context.Background(), []byte("after"))
 	require.NoError(t, err)
 	assert.Equal(t, "after", string(got))
 }
@@ -218,10 +218,10 @@ func TestCanceledContextSendsNothing(t *testing.T) {
 
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
-			_, err := f.requester.Do(ctx, []byte("x"))
+			_, err := f.requester.Send(ctx, []byte("x"))
 			assert.ErrorIs(t, err, context.Canceled)
 
-			got, err := f.requester.Do(context.Background(), []byte("y"))
+			got, err := f.requester.Send(context.Background(), []byte("y"))
 			require.NoError(t, err)
 			assert.Equal(t, "y", string(got))
 			assert.Equal(t, int32(1), calls.Load())
@@ -241,10 +241,10 @@ func TestRejectedFramesDoNotBreakTheRequester(t *testing.T) {
 			require.NoError(t, err)
 			go responder.Serve(context.Background(), upper)
 
-			_, err = requester.Do(context.Background(), make([]byte, 1000))
+			_, err = requester.Send(context.Background(), make([]byte, 1000))
 			assert.ErrorIs(t, err, framing.ErrRejected)
 
-			got, err := requester.Do(context.Background(), []byte("ok"))
+			got, err := requester.Send(context.Background(), []byte("ok"))
 			require.NoError(t, err)
 			assert.Equal(t, "OK", string(got))
 		})
@@ -257,7 +257,7 @@ func TestCloseStopsRequester(t *testing.T) {
 			f := start(t, strategy, upper)
 
 			require.NoError(t, f.requester.Close())
-			_, err := f.requester.Do(context.Background(), []byte("x"))
+			_, err := f.requester.Send(context.Background(), []byte("x"))
 
 			assert.ErrorIs(t, err, mux.ErrClosed)
 		})
@@ -268,14 +268,14 @@ func TestRemoteCloseFailsRequests(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
 			f := start(t, strategy, upper)
-			_, err := f.requester.Do(context.Background(), []byte("warm up"))
+			_, err := f.requester.Send(context.Background(), []byte("warm up"))
 			require.NoError(t, err)
 
 			require.NoError(t, f.server.Conn.Close())
 
-			_, err = f.requester.Do(context.Background(), []byte("x"))
+			_, err = f.requester.Send(context.Background(), []byte("x"))
 			assert.Error(t, err)
-			_, err = f.requester.Do(context.Background(), []byte("y"))
+			_, err = f.requester.Send(context.Background(), []byte("y"))
 			assert.ErrorIs(t, err, mux.ErrBroken)
 		})
 	}
@@ -292,17 +292,17 @@ func TestTaggedTimeoutKeepsTheConnectionAndDropsLateResponse(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err := f.requester.Do(ctx, []byte("slow"))
+	_, err := f.requester.Send(ctx, []byte("slow"))
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 
-	got, err := f.requester.Do(context.Background(), []byte("fast"))
+	got, err := f.requester.Send(context.Background(), []byte("fast"))
 	require.NoError(t, err)
 	assert.Equal(t, "fast", string(got))
 
 	close(release)
 	time.Sleep(50 * time.Millisecond)
 
-	got, err = f.requester.Do(context.Background(), []byte("again"))
+	got, err = f.requester.Send(context.Background(), []byte("again"))
 	require.NoError(t, err)
 	assert.Equal(t, "again", string(got))
 }
@@ -321,11 +321,11 @@ func TestTaggedResponsesMayArriveOutOfOrder(t *testing.T) {
 
 	firstDone := make(chan string, 1)
 	go func() {
-		got, _ := f.requester.Do(context.Background(), []byte("first"))
+		got, _ := f.requester.Send(context.Background(), []byte("first"))
 		firstDone <- string(got)
 	}()
 
-	got, err := f.requester.Do(context.Background(), []byte("second"))
+	got, err := f.requester.Send(context.Background(), []byte("second"))
 	require.NoError(t, err)
 	assert.Equal(t, "second", string(got))
 	select {
@@ -348,7 +348,7 @@ func TestTaggedRemoteCloseFailsAllPendingRequests(t *testing.T) {
 	errs := make(chan error, pending)
 	for range pending {
 		go func() {
-			_, err := f.requester.Do(context.Background(), []byte("x"))
+			_, err := f.requester.Send(context.Background(), []byte("x"))
 			errs <- err
 		}()
 	}
@@ -364,7 +364,7 @@ func TestTaggedRemoteCloseFailsAllPendingRequests(t *testing.T) {
 			t.Fatal("pending request was not released")
 		}
 	}
-	_, err := f.requester.Do(context.Background(), []byte("later"))
+	_, err := f.requester.Send(context.Background(), []byte("later"))
 	assert.ErrorIs(t, err, mux.ErrBroken)
 }
 
@@ -378,7 +378,7 @@ func TestTaggedCloseFailsPendingRequests(t *testing.T) {
 
 	errs := make(chan error, 1)
 	go func() {
-		_, err := f.requester.Do(context.Background(), []byte("x"))
+		_, err := f.requester.Send(context.Background(), []byte("x"))
 		errs <- err
 	}()
 	time.Sleep(50 * time.Millisecond)
@@ -407,7 +407,7 @@ func TestTaggedRunsHandlersConcurrently(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := f.requester.Do(context.Background(), []byte("x"))
+			_, err := f.requester.Send(context.Background(), []byte("x"))
 			assert.NoError(t, err)
 		}()
 	}
@@ -436,18 +436,18 @@ func TestTaggedRunsOutOfIDs(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := f.requester.Do(context.Background(), []byte("x"))
+			_, err := f.requester.Send(context.Background(), []byte("x"))
 			assert.NoError(t, err)
 		}()
 	}
 	require.Eventually(t, func() bool { return started.Load() == capacity }, 10*time.Second, 5*time.Millisecond)
 
-	_, err := f.requester.Do(context.Background(), []byte("overflow"))
+	_, err := f.requester.Send(context.Background(), []byte("overflow"))
 	assert.ErrorIs(t, err, mux.ErrTooManyInFlight)
 
 	close(release)
 	wg.Wait()
-	got, err := f.requester.Do(context.Background(), []byte("free again"))
+	got, err := f.requester.Send(context.Background(), []byte("free again"))
 	require.NoError(t, err)
 	assert.Equal(t, "free again", string(got))
 }
@@ -466,7 +466,7 @@ func TestIDPrefixWireFormat(t *testing.T) {
 		_ = serverLink.Framer.WriteFrame(append(frame[:4:4], []byte("pong")...))
 	}()
 
-	got, err := requester.Do(context.Background(), []byte("ping"))
+	got, err := requester.Send(context.Background(), []byte("ping"))
 	require.NoError(t, err)
 	assert.Equal(t, "pong", string(got))
 }
@@ -490,7 +490,7 @@ func TestIDPrefixRequestsCarryDistinctSequentialIDs(t *testing.T) {
 	}()
 
 	for range 3 {
-		_, err := requester.Do(context.Background(), []byte("p"))
+		_, err := requester.Send(context.Background(), []byte("p"))
 		require.NoError(t, err)
 	}
 	assert.Equal(t, []byte{0, 0, 0, 1, 'p'}, <-seen)
@@ -514,7 +514,7 @@ func TestTaggedIgnoresUnreadableAndUnexpectedResponses(t *testing.T) {
 		_ = serverLink.Framer.WriteFrame(append(frame[:4:4], []byte("ok")...))
 	}()
 
-	got, err := requester.Do(context.Background(), []byte("req"))
+	got, err := requester.Send(context.Background(), []byte("req"))
 	require.NoError(t, err)
 	assert.Equal(t, "ok", string(got))
 }
@@ -583,7 +583,7 @@ func TestCustomTaggerAndIDs(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			in := "msg" + strconv.Itoa(i)
-			got, err := f.requester.Do(context.Background(), []byte(in))
+			got, err := f.requester.Send(context.Background(), []byte(in))
 			assert.NoError(t, err)
 			assert.Equal(t, strings.ToUpper(in), string(got))
 		}()
@@ -599,7 +599,7 @@ func (failingPool) Abandon(string)           {}
 
 func TestIDAllocatorFailingToCreateIDs(t *testing.T) {
 	f := start(t, mux.Tagged(suffixTagger{}, mux.TagPoolFactoryFunc(func() mux.TagPool { return failingPool{} })), upper)
-	_, err := f.requester.Do(context.Background(), []byte("x"))
+	_, err := f.requester.Send(context.Background(), []byte("x"))
 	assert.ErrorContains(t, err, "no pool today")
 	assert.NoError(t, f.requester.Err())
 }
@@ -617,10 +617,10 @@ func TestIDAllocatorHandingOutAnIDInUse(t *testing.T) {
 		<-release
 		return r, nil
 	}))
-	go f.requester.Do(context.Background(), []byte("first"))
+	go f.requester.Send(context.Background(), []byte("first"))
 	time.Sleep(20 * time.Millisecond)
 
-	_, err := f.requester.Do(context.Background(), []byte("second"))
+	_, err := f.requester.Send(context.Background(), []byte("second"))
 
 	assert.ErrorIs(t, err, mux.ErrTagInUse)
 }
@@ -628,7 +628,7 @@ func TestIDAllocatorHandingOutAnIDInUse(t *testing.T) {
 func TestPrefixTaggerRefusesIDsOfTheWrongSize(t *testing.T) {
 	f := start(t, mux.Tagged(mux.Prefix(4), mux.SequentialTags(2)), upper)
 
-	_, err := f.requester.Do(context.Background(), []byte("x"))
+	_, err := f.requester.Send(context.Background(), []byte("x"))
 
 	assert.ErrorContains(t, err, "the prefix needs 4")
 	assert.NoError(t, f.requester.Err())
@@ -642,7 +642,7 @@ func TestHandlerErrorStopsServing(t *testing.T) {
 
 			errs := make(chan error, 1)
 			go func() {
-				_, err := f.requester.Do(context.Background(), []byte("x"))
+				_, err := f.requester.Send(context.Background(), []byte("x"))
 				errs <- err
 			}()
 
@@ -712,7 +712,7 @@ func TestTaggedHandlerSeesCancellationWhenConnectionEnds(t *testing.T) {
 		return nil, ctx.Err()
 	}))
 
-	go f.requester.Do(context.Background(), []byte("x"))
+	go f.requester.Send(context.Background(), []byte("x"))
 	<-started
 	require.NoError(t, f.requester.Close())
 
@@ -824,7 +824,7 @@ func TestChannelsWithoutDeadlines(t *testing.T) {
 					go func() {
 						defer wg.Done()
 						in := "msg" + strconv.Itoa(i)
-						got, err := requester.Do(context.Background(), []byte(in))
+						got, err := requester.Send(context.Background(), []byte(in))
 						assert.NoError(t, err)
 						assert.Equal(t, strings.ToUpper(in), string(got))
 					}()
@@ -853,11 +853,11 @@ func TestSequentialTimeoutOnChannelsWithoutDeadlines(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 			defer cancel()
 			start := time.Now()
-			_, err := requester.Do(ctx, []byte("slow"))
+			_, err := requester.Send(ctx, []byte("slow"))
 
 			assert.ErrorIs(t, err, context.DeadlineExceeded)
 			assert.Less(t, time.Since(start), 3*time.Second)
-			_, err = requester.Do(context.Background(), []byte("next"))
+			_, err = requester.Send(context.Background(), []byte("next"))
 			assert.ErrorIs(t, err, mux.ErrBroken)
 		})
 	}
@@ -875,11 +875,11 @@ func TestBlockedWriteIsInterruptedByContext(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 			defer cancel()
 			start := time.Now()
-			_, err = requester.Do(ctx, []byte("stuck"))
+			_, err = requester.Send(ctx, []byte("stuck"))
 
 			assert.ErrorIs(t, err, context.DeadlineExceeded)
 			assert.Less(t, time.Since(start), 3*time.Second)
-			_, err = requester.Do(context.Background(), []byte("next"))
+			_, err = requester.Send(context.Background(), []byte("next"))
 			assert.ErrorIs(t, err, mux.ErrBroken)
 		})
 	}
@@ -892,12 +892,12 @@ func TestTaggedCallersWaitingForTheWriterHonorTheirContext(t *testing.T) {
 	requester, err := mux.TagPrefix(4).Requester(mux.Link{Conn: blocking, Framer: lengthPrefixed.NewFramer(blocking)})
 	require.NoError(t, err)
 
-	go requester.Do(context.Background(), []byte("holds the writer"))
+	go requester.Send(context.Background(), []byte("holds the writer"))
 	<-blocking.entered
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err = requester.Do(ctx, []byte("waits"))
+	_, err = requester.Send(ctx, []byte("waits"))
 
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
@@ -906,12 +906,12 @@ func TestErrReportsUnusableRequesters(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
 			f := start(t, strategy, upper)
-			_, err := f.requester.Do(context.Background(), []byte("x"))
+			_, err := f.requester.Send(context.Background(), []byte("x"))
 			require.NoError(t, err)
 			assert.NoError(t, f.requester.Err())
 
 			require.NoError(t, f.server.Conn.Close())
-			_, _ = f.requester.Do(context.Background(), []byte("y"))
+			_, _ = f.requester.Send(context.Background(), []byte("y"))
 
 			assert.ErrorIs(t, f.requester.Err(), mux.ErrBroken)
 		})
@@ -945,7 +945,7 @@ func TestSequentialInterruptsThroughDeadlinesWhenAvailable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := requester.Do(ctx, []byte("slow"))
+	_, err := requester.Send(ctx, []byte("slow"))
 
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.ErrorIs(t, err, os.ErrDeadlineExceeded)
@@ -965,14 +965,14 @@ func TestDeadlinesAreLeftAloneWhenTheContextDoesNotFire(t *testing.T) {
 		mux.Sequential(), upper)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	got, err := requester.Do(ctx, []byte("quick"))
+	got, err := requester.Send(ctx, []byte("quick"))
 	cancel()
 
 	require.NoError(t, err)
 	assert.Equal(t, "QUICK", string(got))
 	time.Sleep(20 * time.Millisecond)
 	assert.Empty(t, a.DeadlineCalls())
-	got, err = requester.Do(context.Background(), []byte("again"))
+	got, err = requester.Send(context.Background(), []byte("again"))
 	require.NoError(t, err)
 	assert.Equal(t, "AGAIN", string(got))
 }
@@ -993,16 +993,16 @@ func TestQuarantinedIDsAreNotReusedUntilTheirResponseArrives(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	_, err := f.requester.Do(ctx, []byte("A"))
+	_, err := f.requester.Send(ctx, []byte("A"))
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	for range 255 {
-		_, err := f.requester.Do(context.Background(), []byte("filler"))
+		_, err := f.requester.Send(context.Background(), []byte("filler"))
 		require.NoError(t, err)
 	}
 
 	got := make(chan string, 1)
 	go func() {
-		r, err := f.requester.Do(context.Background(), []byte("B"))
+		r, err := f.requester.Send(context.Background(), []byte("B"))
 		if err != nil {
 			got <- err.Error()
 			return
@@ -1050,11 +1050,11 @@ func TestQuarantinedIDIsFreedOnceItsLateResponseArrives(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	_, err = requester.Do(ctx, []byte("slow"))
+	_, err = requester.Send(ctx, []byte("slow"))
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 
 	for range 600 {
-		_, err := requester.Do(context.Background(), []byte("x"))
+		_, err := requester.Send(context.Background(), []byte("x"))
 		require.NoError(t, err)
 	}
 	mu.Lock()
@@ -1064,7 +1064,7 @@ func TestQuarantinedIDIsFreedOnceItsLateResponseArrives(t *testing.T) {
 	close(release)
 	time.Sleep(50 * time.Millisecond)
 	for range 600 {
-		_, err := requester.Do(context.Background(), []byte("x"))
+		_, err := requester.Send(context.Background(), []byte("x"))
 		require.NoError(t, err)
 	}
 	mu.Lock()
@@ -1117,14 +1117,14 @@ func abandonSlowRequest(t *testing.T, requester mux.Requester) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	_, err := requester.Do(ctx, []byte("slow"))
+	_, err := requester.Send(ctx, []byte("slow"))
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func sendMany(t *testing.T, requester mux.Requester, n int) {
 	t.Helper()
 	for range n {
-		_, err := requester.Do(context.Background(), []byte("x"))
+		_, err := requester.Send(context.Background(), []byte("x"))
 		require.NoError(t, err)
 	}
 }
@@ -1159,7 +1159,7 @@ func TestRandomIDsKeepAnAbandonedIDUntilItsResponseArrives(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	_, err := requester.Do(ctx, []byte("slow"))
+	_, err := requester.Send(ctx, []byte("slow"))
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	var abandoned byte
 	srv.mu.Lock()

@@ -17,7 +17,7 @@
 // ondari.ServeOptions. The other options configure TCP and TLS.
 //
 // The pieces are also available on their own: [NewDialer] returns a [Dialer]
-// that implements ondari.Dialer and opens plain connections, and [Listen]
+// that implements ondari.Opener and opens plain connections, and [Listen]
 // returns a [Listener] that implements ondari.Acceptor:
 //
 //	conn, err := tcp.NewDialer("server.example:1500", tcp.WithTLS()).Dial(ctx)

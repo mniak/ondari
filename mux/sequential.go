@@ -13,7 +13,7 @@ import (
 // channel. The peer needs no correlation support: each response is matched
 // to the only outstanding request.
 //
-// Callers of [Requester.Do] wait their turn in arrival order; a caller
+// Callers of [Requester.Send] wait their turn in arrival order; a caller
 // whose context ends while waiting gets [ErrNotSent]. The request is
 // written and its response read within the caller's turn. If the context
 // ends after writing may have started, or the channel fails, the requester
@@ -46,7 +46,7 @@ type sequentialRequester struct {
 	err error
 }
 
-func (r *sequentialRequester) Do(ctx context.Context, request []byte) ([]byte, error) {
+func (r *sequentialRequester) Send(ctx context.Context, request []byte) ([]byte, error) {
 	if err := r.turn.lock(ctx); err != nil {
 		return nil, NotSent(err)
 	}

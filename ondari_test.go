@@ -117,7 +117,7 @@ func TestEveryFramingWithEveryCompatibleMux(t *testing.T) {
 				c := pair(t, upper, ondari.WithFraming(tt.framing), ondari.WithMux(muxes[mname]()))
 
 				for _, in := range []string{"abcdefgh", "12345678"} {
-					got, err := c.Do(context.Background(), []byte(in))
+					got, err := c.Send(context.Background(), []byte(in))
 					require.NoError(t, err)
 					assert.Equal(t, strings.ToUpper(in), string(got))
 				}
@@ -129,7 +129,7 @@ func TestEveryFramingWithEveryCompatibleMux(t *testing.T) {
 func TestDefaultsAreRawAndSequential(t *testing.T) {
 	c := pair(t, upper)
 
-	got, err := c.Do(context.Background(), []byte("plain"))
+	got, err := c.Send(context.Background(), []byte("plain"))
 	require.NoError(t, err)
 	assert.Equal(t, "PLAIN", string(got))
 }
@@ -148,7 +148,7 @@ func TestConcurrentRequests(t *testing.T) {
 				go func() {
 					defer wg.Done()
 					in := fmt.Sprintf("r%d", i)
-					got, err := c.Do(context.Background(), []byte(in))
+					got, err := c.Send(context.Background(), []byte(in))
 					assert.NoError(t, err)
 					assert.Equal(t, "re:"+in, string(got))
 				}()
@@ -164,11 +164,11 @@ func TestRejectedRequestsDoNotBreakTheChannel(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				c := pair(t, upper, ondari.WithFraming(framing.LengthPrefix(framing.Uint8)), ondari.WithMux(m()))
 
-				_, err := c.Do(context.Background(), make([]byte, 300))
+				_, err := c.Send(context.Background(), make([]byte, 300))
 				assert.ErrorIs(t, err, framing.ErrRejected)
 				assert.ErrorIs(t, err, framing.ErrTooLarge)
 
-				got, err := c.Do(context.Background(), []byte("small"))
+				got, err := c.Send(context.Background(), []byte("small"))
 				require.NoError(t, err)
 				assert.Equal(t, "SMALL", string(got))
 			})
@@ -179,13 +179,13 @@ func TestRejectedRequestsDoNotBreakTheChannel(t *testing.T) {
 		c := pair(t, upper, ondari.WithFraming(framing.Terminated(framing.Byte(0))), ondari.WithMux(mux.TagPrefix(1)))
 
 		for range 255 {
-			_, err := c.Do(context.Background(), []byte("x"))
+			_, err := c.Send(context.Background(), []byte("x"))
 			require.NoError(t, err)
 		}
-		_, err := c.Do(context.Background(), []byte("x"))
+		_, err := c.Send(context.Background(), []byte("x"))
 		assert.ErrorIs(t, err, framing.ErrDelimiterInPayload)
 
-		got, err := c.Do(context.Background(), []byte("y"))
+		got, err := c.Send(context.Background(), []byte("y"))
 		require.NoError(t, err)
 		assert.Equal(t, "Y", string(got))
 	})
@@ -199,7 +199,7 @@ func TestHandlerErrorWithoutResponderEndsTheConversation(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 
 	assert.Error(t, err)
 	select {
@@ -228,11 +228,11 @@ func TestErrorResponderKeepsTheChannelAlive(t *testing.T) {
 			require.NoError(t, err)
 			defer c.Close()
 
-			got, err := c.Do(context.Background(), []byte("bad"))
+			got, err := c.Send(context.Background(), []byte("bad"))
 			require.NoError(t, err)
 			assert.Equal(t, "ERR:rejected", string(got))
 
-			got, err = c.Do(context.Background(), []byte("good"))
+			got, err = c.Send(context.Background(), []byte("good"))
 			require.NoError(t, err)
 			assert.Equal(t, "GOOD", string(got))
 		})
@@ -255,7 +255,7 @@ func TestRequestTimeout(t *testing.T) {
 			defer c.Close()
 
 			start := time.Now()
-			_, err = c.Do(context.Background(), []byte("slow"))
+			_, err = c.Send(context.Background(), []byte("slow"))
 
 			assert.ErrorIs(t, err, context.DeadlineExceeded)
 			assert.Less(t, time.Since(start), 3*time.Second)
@@ -277,7 +277,7 @@ func TestRequestTimeoutDoesNotExtendTheCallerDeadline(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err = c.Do(ctx, []byte("slow"))
+	_, err = c.Send(ctx, []byte("slow"))
 
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
@@ -289,7 +289,7 @@ func TestClientErrAndClose(t *testing.T) {
 	require.NoError(t, c.Close())
 
 	assert.ErrorIs(t, c.Err(), mux.ErrClosed)
-	_, err := c.Do(context.Background(), []byte("x"))
+	_, err := c.Send(context.Background(), []byte("x"))
 	assert.ErrorIs(t, err, mux.ErrClosed)
 }
 
@@ -302,7 +302,7 @@ func TestPeerHangingUpBreaksTheClient(t *testing.T) {
 	require.NoError(t, serverEnd.Close())
 
 	require.Eventually(t, func() bool { return c.Err() != nil }, 5*time.Second, 5*time.Millisecond)
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 	assert.ErrorIs(t, err, mux.ErrBroken)
 }
 
@@ -374,7 +374,7 @@ func TestServeConnLifecycle(t *testing.T) {
 		c, err := ondari.NewClient(clientEnd, ondari.WithMux(mux.TagPrefix(4)))
 		require.NoError(t, err)
 		defer c.Close()
-		go c.Do(context.Background(), []byte("hang"))
+		go c.Send(context.Background(), []byte("hang"))
 		<-started
 
 		cancel()
@@ -421,7 +421,7 @@ func TestTypedMessages(t *testing.T) {
 		return "hello, " + g.name, nil
 	}), ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
 
-	got, err := codec.NewClient(c, codec.Binary[greeting](), codec.String()).Do(context.Background(), &greeting{name: "world"})
+	got, err := codec.NewClient(c, codec.Binary[greeting](), codec.String()).Send(context.Background(), &greeting{name: "world"})
 
 	require.NoError(t, err)
 	assert.Equal(t, "hello, world", got)
@@ -442,8 +442,8 @@ func TestProxyBetweenDifferentPipelines(t *testing.T) {
 		return append([]byte("backend:"), request...), nil
 	}), ondari.WithFraming(framing.Terminated(framing.Byte('\n'))))
 
-	middle := pair(t, ondari.HandlerFunc(upstream.Do), ondari.WithFraming(framing.Terminated(framing.Byte(';'))), ondari.WithMux(mux.Pipelined(8)))
-	front := pair(t, ondari.HandlerFunc(middle.Do), ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
+	middle := pair(t, ondari.HandlerFunc(upstream.Send), ondari.WithFraming(framing.Terminated(framing.Byte(';'))), ondari.WithMux(mux.Pipelined(8)))
+	front := pair(t, ondari.HandlerFunc(middle.Send), ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
 
 	var wg sync.WaitGroup
 	for i := range 50 {
@@ -451,7 +451,7 @@ func TestProxyBetweenDifferentPipelines(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			in := "r" + strconv.Itoa(i)
-			got, err := front.Do(context.Background(), []byte(in))
+			got, err := front.Send(context.Background(), []byte(in))
 			assert.NoError(t, err)
 			assert.Equal(t, "backend:"+in, string(got))
 		}()
@@ -488,7 +488,7 @@ func TestObserversSeeWholeFramesOnBothSides(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	_, err = c.Do(context.Background(), []byte("hi"))
+	_, err = c.Send(context.Background(), []byte("hi"))
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"out 00016869", "in 00014849"}, clientLog.all())
@@ -521,7 +521,7 @@ func TestDumpObserver(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	_, err = c.Do(context.Background(), []byte("Ab"))
+	_, err = c.Send(context.Background(), []byte("Ab"))
 	require.NoError(t, err)
 
 	assert.Equal(t, ">> 2 bytes\n00000000  41 62                                             |Ab|\n<< 2 bytes\n00000000  41 42                                             |AB|\n", buf.String())
@@ -539,7 +539,7 @@ func TestOptionsBundleSeveralPieces(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	got, err := c.Do(context.Background(), []byte("ab"))
+	got, err := c.Send(context.Background(), []byte("ab"))
 	require.NoError(t, err)
 
 	assert.Equal(t, "AB", string(got))
@@ -556,7 +556,7 @@ func TestLaterOptionsOverrideEarlierOnes(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"out 78", "in 58"}, log.all())
@@ -569,14 +569,14 @@ func TestBuiltInEnclosedFramingRejectsIDsContainingTheEndDelimiter(t *testing.T)
 	))
 
 	for i := 1; i <= 61; i++ {
-		_, err := c.Do(context.Background(), []byte("ok"))
+		_, err := c.Send(context.Background(), []byte("ok"))
 		require.NoError(t, err, "request %d", i)
 	}
-	_, err := c.Do(context.Background(), []byte("tag 62 is 00 00 00 3e"))
+	_, err := c.Send(context.Background(), []byte("tag 62 is 00 00 00 3e"))
 	assert.ErrorIs(t, err, framing.ErrRejected)
 	assert.ErrorIs(t, err, framing.ErrDelimiterInPayload)
 
-	got, err := c.Do(context.Background(), []byte("next"))
+	got, err := c.Send(context.Background(), []byte("next"))
 	require.NoError(t, err)
 	assert.Equal(t, "NEXT", string(got))
 }
@@ -599,7 +599,7 @@ func TestCorrelationIDOutsideTheDelimiters(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			in := fmt.Sprintf("m%d", i)
-			got, err := c.Do(context.Background(), []byte(in))
+			got, err := c.Send(context.Background(), []byte(in))
 			assert.NoError(t, err)
 			assert.Equal(t, strings.ToUpper(in), string(got))
 		}()

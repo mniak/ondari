@@ -8,12 +8,12 @@
 // deadlines, so a request can be interrupted by its context as on a socket.
 //
 // [Listen] returns an in-memory [Listener]. Its Accept method makes it an
-// acceptor for ondari.Serve, and its Dial method fits ondari.Dialer, so a
+// acceptor for ondari.Serve, and its Open method fits ondari.Opener, so a
 // client and a server can be connected without a network, as in tests:
 //
 //	ln := channel.Listen()
 //	go ondari.Serve(ctx, ln, handler, protocol)
-//	client, err := ondari.Dial(ctx, ln, protocol)
+//	client, err := ondari.Connect(ctx, ln, protocol)
 //
 // # Tracing
 //

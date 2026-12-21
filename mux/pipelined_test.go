@@ -30,7 +30,7 @@ func TestPipelinedSendsWithoutWaitingForResponses(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			in := strconv.Itoa(i)
-			got, err := f.requester.Do(context.Background(), []byte(in))
+			got, err := f.requester.Send(context.Background(), []byte(in))
 			assert.NoError(t, err)
 			assert.Equal(t, in, string(got))
 		}()
@@ -82,10 +82,10 @@ func TestPipelinedPutsNothingOnTheWireButThePayload(t *testing.T) {
 		}
 	}()
 
-	got, err := requester.Do(context.Background(), []byte("a"))
+	got, err := requester.Send(context.Background(), []byte("a"))
 	require.NoError(t, err)
 	assert.Equal(t, "one", string(got))
-	got, err = requester.Do(context.Background(), []byte("b"))
+	got, err = requester.Send(context.Background(), []byte("b"))
 	require.NoError(t, err)
 	assert.Equal(t, "two", string(got))
 }
@@ -101,12 +101,12 @@ func TestPipelinedTimeoutKeepsTheConnectionAndOrder(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err := f.requester.Do(ctx, []byte("slow"))
+	_, err := f.requester.Send(ctx, []byte("slow"))
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 
 	fast := make(chan string, 1)
 	go func() {
-		got, err := f.requester.Do(context.Background(), []byte("fast"))
+		got, err := f.requester.Send(context.Background(), []byte("fast"))
 		if err != nil {
 			fast <- err.Error()
 			return
@@ -140,7 +140,7 @@ func TestPipelinedWindowLimitsRequestsInFlight(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			in := strconv.Itoa(i)
-			got, err := f.requester.Do(context.Background(), []byte(in))
+			got, err := f.requester.Send(context.Background(), []byte(in))
 			assert.NoError(t, err)
 			assert.Equal(t, in, string(got))
 		}()
@@ -161,12 +161,12 @@ func TestPipelinedWaitingForTheWindowHonorsTheContext(t *testing.T) {
 		<-release
 		return request, nil
 	}))
-	go f.requester.Do(context.Background(), []byte("holds the only slot"))
+	go f.requester.Send(context.Background(), []byte("holds the only slot"))
 	time.Sleep(30 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err := f.requester.Do(ctx, []byte("waits"))
+	_, err := f.requester.Send(ctx, []byte("waits"))
 
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.NoError(t, f.requester.Err())
@@ -197,7 +197,7 @@ func TestPipelinedRemoteCloseFailsAllPendingRequests(t *testing.T) {
 	errs := make(chan error, pending)
 	for range pending {
 		go func() {
-			_, err := f.requester.Do(context.Background(), []byte("x"))
+			_, err := f.requester.Send(context.Background(), []byte("x"))
 			errs <- err
 		}()
 	}
@@ -223,7 +223,7 @@ func TestPipelinedOverChannelWithDeadlines(t *testing.T) {
 		mux.Link{Conn: b, Framer: lengthPrefixed.NewFramer(b)},
 		mux.Pipelined(0), upper)
 
-	got, err := requester.Do(context.Background(), []byte("ok"))
+	got, err := requester.Send(context.Background(), []byte("ok"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "OK", string(got))
@@ -248,7 +248,7 @@ func TestSequentialServesWaitingCallersInArrivalOrder(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := f.requester.Do(context.Background(), []byte(in))
+			_, err := f.requester.Send(context.Background(), []byte(in))
 			assert.NoError(t, err)
 		}()
 		time.Sleep(10 * time.Millisecond)
@@ -276,20 +276,20 @@ func TestSequentialCallerLeavingTheQueueDoesNotBlockTheOthers(t *testing.T) {
 		return request, nil
 	}))
 
-	go f.requester.Do(context.Background(), []byte("first"))
+	go f.requester.Send(context.Background(), []byte("first"))
 	time.Sleep(20 * time.Millisecond)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	leaving := make(chan error, 1)
 	go func() {
-		_, err := f.requester.Do(ctx, []byte("leaves"))
+		_, err := f.requester.Send(ctx, []byte("leaves"))
 		leaving <- err
 	}()
 	time.Sleep(10 * time.Millisecond)
 
 	staying := make(chan string, 1)
 	go func() {
-		got, _ := f.requester.Do(context.Background(), []byte("stays"))
+		got, _ := f.requester.Send(context.Background(), []byte("stays"))
 		staying <- string(got)
 	}()
 	time.Sleep(10 * time.Millisecond)

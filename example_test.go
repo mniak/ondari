@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"time"
 
@@ -36,7 +37,7 @@ func Example() {
 	}
 	defer client.Close()
 
-	response, err := client.Do(ctx, []byte("hello"))
+	response, err := client.Send(ctx, []byte("hello"))
 	if err != nil {
 		panic(err)
 	}
@@ -59,7 +60,7 @@ func ExampleNewClient() {
 	}
 	defer client.Close()
 
-	response, err := client.Do(ctx, []byte("ping"))
+	response, err := client.Send(ctx, []byte("ping"))
 	if err != nil {
 		panic(err)
 	}
@@ -84,11 +85,11 @@ func ExampleServe() {
 		}), protocol)
 	}()
 
-	client, err := ondari.Dial(ctx, listener, protocol)
+	client, err := ondari.Connect(ctx, listener, protocol)
 	if err != nil {
 		panic(err)
 	}
-	response, err := client.Do(ctx, []byte("hello"))
+	response, err := client.Send(ctx, []byte("hello"))
 	if err != nil {
 		panic(err)
 	}
@@ -102,7 +103,7 @@ func ExampleServe() {
 	// context canceled
 }
 
-func ExampleDial() {
+func ExampleConnect() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -111,7 +112,7 @@ func ExampleDial() {
 		return bytes.Repeat(request, 2), nil
 	}))
 
-	client, err := ondari.Dial(ctx, listener,
+	client, err := ondari.Connect(ctx, listener,
 		ondari.WithReconnect(ondari.ExponentialBackoff(10*time.Millisecond, time.Second)),
 		ondari.WithRequestTimeout(time.Second),
 	)
@@ -120,7 +121,7 @@ func ExampleDial() {
 	}
 	defer client.Close()
 
-	response, err := client.Do(ctx, []byte("ab"))
+	response, err := client.Send(ctx, []byte("ab"))
 	if err != nil {
 		panic(err)
 	}
@@ -144,7 +145,7 @@ func ExampleServeConn() {
 	if err != nil {
 		panic(err)
 	}
-	response, err := client.Do(ctx, []byte("four"))
+	response, err := client.Send(ctx, []byte("four"))
 	if err != nil {
 		panic(err)
 	}
@@ -158,7 +159,7 @@ func ExampleServeConn() {
 	// context canceled
 }
 
-func ExampleClient_Do_errors() {
+func ExampleClient_Send_errors() {
 	clientEnd, _ := channel.Pipe()
 	client, err := ondari.NewClient(clientEnd)
 	if err != nil {
@@ -166,7 +167,7 @@ func ExampleClient_Do_errors() {
 	}
 	client.Close()
 
-	_, err = client.Do(context.Background(), []byte("late"))
+	_, err = client.Send(context.Background(), []byte("late"))
 	fmt.Println(errors.Is(err, ondari.ErrNotSent))
 	fmt.Println(errors.Is(err, ondari.ErrNoResponse))
 	fmt.Println(errors.Is(err, ondari.ErrClosed))
@@ -215,13 +216,13 @@ func ExampleForward() {
 		ondari.WithFraming(framing.LengthPrefix(framing.Uint8)),
 	)
 
-	client, err := ondari.Dial(ctx, front, ondari.WithFraming(framing.LengthPrefix(framing.Uint8)))
+	client, err := ondari.Connect(ctx, front, ondari.WithFraming(framing.LengthPrefix(framing.Uint8)))
 	if err != nil {
 		panic(err)
 	}
 	defer client.Close()
 
-	response, err := client.Do(ctx, []byte("proxied"))
+	response, err := client.Send(ctx, []byte("proxied"))
 	if err != nil {
 		panic(err)
 	}
@@ -260,10 +261,42 @@ func ExampleWithErrorResponder() {
 	}
 	defer client.Close()
 
-	response, err := client.Do(ctx, []byte("anything"))
+	response, err := client.Send(ctx, []byte("anything"))
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(string(response))
 	// Output: error: unsupported
+}
+
+func ExampleSingle() {
+	device := channel.Listen()
+	port := ondari.OpenerFunc(func(ctx context.Context) (io.ReadWriteCloser, error) {
+		return device.Dial(ctx)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	upper := ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
+		return bytes.ToUpper(request), nil
+	})
+	go ondari.Serve(ctx, ondari.Single(port), upper)
+
+	for _, message := range []string{"first", "second"} {
+		end, err := device.Accept()
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		client, err := ondari.NewClient(end)
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		response, err := client.Send(ctx, []byte(message))
+		fmt.Println(string(response), err)
+		client.Close()
+	}
+	// Output:
+	// FIRST <nil>
+	// SECOND <nil>
 }

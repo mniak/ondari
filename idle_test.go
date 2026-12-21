@@ -16,11 +16,11 @@ const idle = 80 * time.Millisecond
 
 func TestClientIdleTimeoutClosesTheConnection(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithIdleTimeout(idle))
+	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithIdleTimeout(idle))
 	require.NoError(t, err)
 	defer c.Close()
 
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 	require.NoError(t, err)
 	select {
 	case <-d.closed:
@@ -28,7 +28,7 @@ func TestClientIdleTimeoutClosesTheConnection(t *testing.T) {
 		t.Fatal("the idle connection was not closed")
 	}
 
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 	assert.ErrorIs(t, err, ondari.ErrNotSent)
 	assert.ErrorIs(t, err, ondari.ErrIdle)
 	assert.ErrorIs(t, c.Err(), ondari.ErrIdle)
@@ -47,13 +47,13 @@ func TestClientIdleTimeoutStartsWithTheConnection(t *testing.T) {
 
 func TestClientActivityKeepsTheConnection(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithIdleTimeout(idle))
+	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithIdleTimeout(idle))
 	require.NoError(t, err)
 	defer c.Close()
 
 	deadline := time.Now().Add(4 * idle)
 	for time.Now().Before(deadline) {
-		_, err := c.Do(context.Background(), []byte("x"))
+		_, err := c.Send(context.Background(), []byte("x"))
 		require.NoError(t, err)
 		time.Sleep(idle / 4)
 	}
@@ -66,11 +66,11 @@ func TestClientIdleTimeoutSparesLongRequests(t *testing.T) {
 		return r, nil
 	}
 	d := newDialer(t, ondari.HandlerFunc(slow), tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithIdleTimeout(idle))
+	c, err := ondari.Connect(context.Background(), d, tagged, ondari.WithIdleTimeout(idle))
 	require.NoError(t, err)
 	defer c.Close()
 
-	got, err := c.Do(context.Background(), []byte("x"))
+	got, err := c.Send(context.Background(), []byte("x"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "x", string(got))
@@ -78,7 +78,7 @@ func TestClientIdleTimeoutSparesLongRequests(t *testing.T) {
 
 func TestClientIdleTimeoutWithReconnect(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged,
+	c, err := ondari.Connect(context.Background(), d, tagged,
 		ondari.WithIdleTimeout(idle),
 		ondari.WithReconnect(ondari.ConstantBackoff(time.Hour)),
 	)
@@ -91,7 +91,7 @@ func TestClientIdleTimeoutWithReconnect(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatalf("connection %d was not closed", i)
 		}
-		got, err := c.Do(context.Background(), []byte("x"))
+		got, err := c.Send(context.Background(), []byte("x"))
 		require.NoError(t, err)
 		assert.Equal(t, "X", string(got))
 	}
@@ -101,13 +101,13 @@ func TestClientIdleTimeoutWithReconnect(t *testing.T) {
 
 func TestClientWithoutIdleTimeoutKeepsTheConnection(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d, tagged)
+	c, err := ondari.Connect(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer c.Close()
 
 	time.Sleep(2 * idle)
 
-	_, err = c.Do(context.Background(), []byte("x"))
+	_, err = c.Send(context.Background(), []byte("x"))
 	assert.NoError(t, err)
 	assert.Empty(t, d.closed)
 }
@@ -139,7 +139,7 @@ func TestServeConnIdleTimeoutSparesActiveClients(t *testing.T) {
 	defer c.Close()
 
 	for range 3 {
-		_, err := c.Do(context.Background(), []byte("x"))
+		_, err := c.Send(context.Background(), []byte("x"))
 		require.NoError(t, err)
 		time.Sleep(idle / 4)
 	}
@@ -147,10 +147,10 @@ func TestServeConnIdleTimeoutSparesActiveClients(t *testing.T) {
 
 func TestServeIdleTimeoutIsPerChannel(t *testing.T) {
 	d := newDialer(t, upper, ondari.Options(tagged, ondari.WithIdleTimeout(idle)))
-	quiet, err := ondari.Dial(context.Background(), d, tagged)
+	quiet, err := ondari.Connect(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer quiet.Close()
-	busy, err := ondari.Dial(context.Background(), d, tagged)
+	busy, err := ondari.Connect(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer busy.Close()
 
@@ -160,7 +160,7 @@ func TestServeIdleTimeoutIsPerChannel(t *testing.T) {
 		defer wg.Done()
 		deadline := time.Now().Add(4 * idle)
 		for time.Now().Before(deadline) {
-			_, err := busy.Do(context.Background(), []byte("x"))
+			_, err := busy.Send(context.Background(), []byte("x"))
 			assert.NoError(t, err)
 			time.Sleep(idle / 4)
 		}

@@ -33,7 +33,7 @@ func TestOutcomeAfterClose(t *testing.T) {
 			f := start(t, strategy, upper)
 			require.NoError(t, f.requester.Close())
 
-			_, err := f.requester.Do(context.Background(), []byte("x"))
+			_, err := f.requester.Send(context.Background(), []byte("x"))
 
 			assertNotSent(t, err)
 			assert.ErrorIs(t, err, mux.ErrClosed)
@@ -48,7 +48,7 @@ func TestOutcomeWithCanceledContext(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 
-			_, err := f.requester.Do(ctx, []byte("x"))
+			_, err := f.requester.Send(ctx, []byte("x"))
 
 			assertNotSent(t, err)
 			assert.ErrorIs(t, err, context.Canceled)
@@ -66,7 +66,7 @@ func TestOutcomeWhenTheResponseNeverComes(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 			defer cancel()
 
-			_, err := f.requester.Do(ctx, []byte("x"))
+			_, err := f.requester.Send(ctx, []byte("x"))
 
 			assertNoResponse(t, err)
 			assert.ErrorIs(t, err, context.DeadlineExceeded)
@@ -86,10 +86,10 @@ func TestOutcomeWhenThePeerHangsUpAfterReading(t *testing.T) {
 				serverLink.Conn.Close()
 			}()
 
-			_, err = requester.Do(context.Background(), []byte("x"))
+			_, err = requester.Send(context.Background(), []byte("x"))
 
 			assertNoResponse(t, err)
-			_, err = requester.Do(context.Background(), []byte("again"))
+			_, err = requester.Send(context.Background(), []byte("again"))
 			assertNotSent(t, err)
 			assert.ErrorIs(t, err, mux.ErrBroken)
 		})
@@ -107,7 +107,7 @@ func TestOutcomeWhenTheFrameIsRejected(t *testing.T) {
 			require.NoError(t, err)
 			defer requester.Close()
 
-			_, err = requester.Do(context.Background(), make([]byte, 300))
+			_, err = requester.Send(context.Background(), make([]byte, 300))
 
 			assertNotSent(t, err)
 			assert.ErrorIs(t, err, framing.ErrRejected)
@@ -119,7 +119,7 @@ func TestOutcomeWhenTheFrameIsRejected(t *testing.T) {
 func TestOutcomeWhenIDsRunOut(t *testing.T) {
 	f := start(t, mux.Tagged(mux.Prefix(1), mux.TagPoolFactoryFunc(func() mux.TagPool { return exhausted{} })), upper)
 
-	_, err := f.requester.Do(context.Background(), []byte("x"))
+	_, err := f.requester.Send(context.Background(), []byte("x"))
 
 	assertNotSent(t, err)
 	assert.ErrorIs(t, err, mux.ErrTooManyInFlight)

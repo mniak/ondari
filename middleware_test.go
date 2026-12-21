@@ -55,7 +55,7 @@ func TestMiddlewareOnBothSides(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	got, err := c.Do(context.Background(), []byte("x"))
+	got, err := c.Send(context.Background(), []byte("x"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "XCSsc", string(got))
@@ -85,7 +85,7 @@ func TestServerMiddlewareSeesErrorsBeforeTheErrorResponder(t *testing.T) {
 	require.NoError(t, err)
 	defer client.Close()
 
-	got, err := client.Do(context.Background(), []byte("x"))
+	got, err := client.Send(context.Background(), []byte("x"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "ERR nope", string(got))
@@ -108,7 +108,7 @@ func TestPanickingMiddlewareIsRecovered(t *testing.T) {
 	require.NoError(t, err)
 	defer client.Close()
 
-	got, err := client.Do(context.Background(), []byte("x"))
+	got, err := client.Send(context.Background(), []byte("x"))
 
 	require.NoError(t, err)
 	assert.Equal(t, ondari.ErrHandlerPanicked.Error(), string(got))
@@ -205,7 +205,7 @@ func TestForwardBetweenDifferentProtocols(t *testing.T) {
 			defer c.Close()
 			for j := range 20 {
 				msg := []byte{byte('a' + i), byte('a' + j)}
-				got, err := c.Do(ctx, msg)
+				got, err := c.Send(ctx, msg)
 				assert.NoError(t, err)
 				assert.Equal(t, strings.ToUpper(string(msg)), string(got))
 			}
@@ -216,7 +216,7 @@ func TestForwardBetweenDifferentProtocols(t *testing.T) {
 
 func TestForwardPassesTheCancellation(t *testing.T) {
 	seen := make(chan error, 1)
-	upstream := doerFunc(func(ctx context.Context, _ []byte) ([]byte, error) {
+	upstream := senderFunc(func(ctx context.Context, _ []byte) ([]byte, error) {
 		<-ctx.Done()
 		seen <- ctx.Err()
 		return nil, ctx.Err()
@@ -235,12 +235,12 @@ func TestForwardToNothing(t *testing.T) {
 	assert.ErrorIs(t, err, ondari.ErrNoUpstream)
 }
 
-type doerFunc func(context.Context, []byte) ([]byte, error)
+type senderFunc func(context.Context, []byte) ([]byte, error)
 
-func (f doerFunc) Do(ctx context.Context, request []byte) ([]byte, error) { return f(ctx, request) }
+func (f senderFunc) Send(ctx context.Context, request []byte) ([]byte, error) { return f(ctx, request) }
 
-var _ ondari.Doer = (*ondari.Client)(nil)
-var _ ondari.Dialer = (*channel.Listener)(nil)
+var _ ondari.Sender = (*ondari.Client)(nil)
+var _ ondari.Opener = (*channel.Listener)(nil)
 
 func TestClientAndServeOptionsGroupOptions(t *testing.T) {
 	var clientCalls, serverCalls []string
@@ -252,7 +252,7 @@ func TestClientAndServeOptionsGroupOptions(t *testing.T) {
 	require.NoError(t, err)
 	defer c.Close()
 
-	got, err := c.Do(context.Background(), []byte("x"))
+	got, err := c.Send(context.Background(), []byte("x"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "XCSsc", string(got))
