@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/coder/websocket v1.8.17
-	github.com/mniak/ondari v0.1.0
+	github.com/mniak/ondari v0.2.0
 	github.com/stretchr/testify v1.12.1
 )
 
