@@ -19,11 +19,10 @@ import (
 	"github.com/mniak/ondari"
 	"github.com/mniak/ondari/channel"
 	"github.com/mniak/ondari/framing"
+	"github.com/mniak/ondari/mux"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.Terminated(framing.Byte('\n'))),
-)
+var protocol = ondari.NewProtocol(framing.Terminated(framing.Byte('\n')), mux.Sequential())
 
 func counting(count *atomic.Int64) ondari.Middleware {
 	return ondari.MiddlewareFunc(func(next ondari.Handler) ondari.Handler {
@@ -73,7 +72,7 @@ func run() error {
 	})
 
 	ln := channel.Listen()
-	go ondari.Serve(ctx, ln, handler, ondari.ServeOptions(protocol, ondari.WithErrorResponder(errorResponder)))
+	go ondari.Serve(ctx, ln, handler, protocol, ondari.WithErrorResponder(errorResponder))
 
 	client, err := ondari.Connect(ctx, ln, protocol)
 	if err != nil {

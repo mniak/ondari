@@ -17,10 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var tagged = ondari.Options(
-	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-	ondari.WithMux(mux.TagPrefix(4)),
-)
+var tagged = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 
 type dialer struct {
 	ln     *channel.Listener
@@ -31,14 +28,14 @@ type dialer struct {
 	closed chan struct{}
 }
 
-func newDialer(t *testing.T, handler ondari.Handler, opts ...ondari.ServeOption) *dialer {
+func newDialer(t *testing.T, handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) *dialer {
 	t.Helper()
 	d := &dialer{ln: channel.Listen(), closed: make(chan struct{}, 100)}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = ondari.Serve(ctx, d.ln, handler, opts...)
+		_ = ondari.Serve(ctx, d.ln, handler, protocol, opts...)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -84,7 +81,7 @@ func TestReconnectNeedsADialer(t *testing.T) {
 	a, b := channel.Pipe()
 	defer b.Close()
 
-	_, err := ondari.NewClient(a, ondari.WithReconnect(nil))
+	_, err := ondari.NewClient(a, raw, ondari.WithReconnect(nil))
 
 	assert.ErrorIs(t, err, ondari.ErrNeedsOpener)
 	_, err = a.Write([]byte("x"))
@@ -92,21 +89,21 @@ func TestReconnectNeedsADialer(t *testing.T) {
 }
 
 func TestDialFailures(t *testing.T) {
-	_, err := ondari.Connect(context.Background(), nil)
+	_, err := ondari.Connect(context.Background(), nil, raw)
 	assert.Error(t, err)
 
 	_, err = ondari.Connect(context.Background(), ondari.OpenerFunc(func(context.Context) (io.ReadWriteCloser, error) {
 		return nil, errors.New("unreachable")
-	}), ondari.WithReconnect(nil))
+	}), raw, ondari.WithReconnect(nil))
 	assert.EqualError(t, err, "unreachable")
 
-	_, err = ondari.Connect(context.Background(), ondari.OpenerFunc(func(context.Context) (io.ReadWriteCloser, error) { return nil, nil }))
+	_, err = ondari.Connect(context.Background(), ondari.OpenerFunc(func(context.Context) (io.ReadWriteCloser, error) { return nil, nil }), raw)
 	assert.Error(t, err)
 
 	_, err = ondari.Connect(context.Background(), ondari.OpenerFunc(func(context.Context) (io.ReadWriteCloser, error) {
 		a, _ := channel.Pipe()
 		return a, nil
-	}), ondari.WithMux(nil))
+	}), ondari.NewProtocol(framing.Raw(0), nil))
 	assert.Error(t, err)
 }
 
@@ -190,7 +187,7 @@ func TestReconnectNeverRepeatsARequestThatMayHaveBeenSent(t *testing.T) {
 }
 
 func TestReconnectWithSequentialMux(t *testing.T) {
-	protocol := ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE))
+	protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential())
 	d := newDialer(t, upperCaseHandler, protocol)
 	c, err := ondari.Connect(context.Background(), d, protocol, ondari.WithReconnect(nil))
 	require.NoError(t, err)

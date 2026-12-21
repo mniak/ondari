@@ -21,17 +21,14 @@ func Example() {
 	defer cancel()
 
 	clientEnd, serverEnd := testchan.Pair()
+	protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 
 	go ondari.ServeConn(ctx, serverEnd,
 		ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) { return bytes.ToUpper(request), nil }),
-		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.TagPrefix(4)),
+		protocol,
 	)
 
-	client, err := ondari.NewClient(clientEnd,
-		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.TagPrefix(4)),
-	)
+	client, err := ondari.NewClient(clientEnd, protocol)
 	if err != nil {
 		panic(err)
 	}
@@ -49,12 +46,13 @@ func ExampleNewClient() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	protocol := ondari.NewProtocol(framing.Raw(0), mux.Sequential())
 	clientEnd, serverEnd := channel.Pipe()
 	go ondari.ServeConn(ctx, serverEnd, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		return append([]byte("echo: "), request...), nil
-	}))
+	}), protocol)
 
-	client, err := ondari.NewClient(clientEnd)
+	client, err := ondari.NewClient(clientEnd, protocol)
 	if err != nil {
 		panic(err)
 	}
@@ -72,10 +70,7 @@ func ExampleServe() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	protocol := ondari.Options(
-		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.TagPrefix(4)),
-	)
+	protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 
 	listener := channel.Listen()
 	done := make(chan error, 1)
@@ -107,12 +102,13 @@ func ExampleConnect() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	protocol := ondari.NewProtocol(framing.Raw(0), mux.Sequential())
 	listener := channel.Listen()
 	go ondari.Serve(ctx, listener, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		return bytes.Repeat(request, 2), nil
-	}))
+	}), protocol)
 
-	client, err := ondari.Connect(ctx, listener,
+	client, err := ondari.Connect(ctx, listener, protocol,
 		ondari.WithReconnect(ondari.ExponentialBackoff(10*time.Millisecond, time.Second)),
 		ondari.WithRequestTimeout(time.Second),
 	)
@@ -133,15 +129,16 @@ func ExampleServeConn() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	protocol := ondari.NewProtocol(framing.Raw(0), mux.Sequential())
 	clientEnd, serverEnd := channel.Pipe()
 	done := make(chan error, 1)
 	go func() {
 		done <- ondari.ServeConn(ctx, serverEnd, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 			return []byte(strconv.Itoa(len(request))), nil
-		}))
+		}), protocol)
 	}()
 
-	client, err := ondari.NewClient(clientEnd)
+	client, err := ondari.NewClient(clientEnd, protocol)
 	if err != nil {
 		panic(err)
 	}
@@ -161,7 +158,7 @@ func ExampleServeConn() {
 
 func ExampleClient_Send_errors() {
 	clientEnd, _ := channel.Pipe()
-	client, err := ondari.NewClient(clientEnd)
+	client, err := ondari.NewClient(clientEnd, ondari.NewProtocol(framing.Raw(0), mux.Sequential()))
 	if err != nil {
 		panic(err)
 	}
@@ -201,22 +198,22 @@ func ExampleForward() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	backend := ondari.NewProtocol(framing.Raw(0), mux.Sequential())
 	backendClient, backendServer := channel.Pipe()
 	go ondari.ServeConn(ctx, backendServer, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		return bytes.ToUpper(request), nil
-	}))
-	upstream, err := ondari.NewClient(backendClient)
+	}), backend)
+	upstream, err := ondari.NewClient(backendClient, backend)
 	if err != nil {
 		panic(err)
 	}
 	defer upstream.Close()
 
+	frontProtocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint8), mux.Sequential())
 	front := channel.Listen()
-	go ondari.Serve(ctx, front, ondari.Forward(upstream),
-		ondari.WithFraming(framing.LengthPrefix(framing.Uint8)),
-	)
+	go ondari.Serve(ctx, front, ondari.Forward(upstream), frontProtocol)
 
-	client, err := ondari.Connect(ctx, front, ondari.WithFraming(framing.LengthPrefix(framing.Uint8)))
+	client, err := ondari.Connect(ctx, front, frontProtocol)
 	if err != nil {
 		panic(err)
 	}
@@ -247,15 +244,17 @@ func ExampleWithErrorResponder() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	protocol := ondari.NewProtocol(framing.Raw(0), mux.Sequential())
 	clientEnd, serverEnd := channel.Pipe()
 	go ondari.ServeConn(ctx, serverEnd,
 		ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { return nil, errors.New("unsupported") }),
+		protocol,
 		ondari.WithErrorResponder(ondari.ErrorResponderFunc(func(_ context.Context, _ []byte, err error) []byte {
 			return []byte("error: " + err.Error())
 		})),
 	)
 
-	client, err := ondari.NewClient(clientEnd)
+	client, err := ondari.NewClient(clientEnd, protocol)
 	if err != nil {
 		panic(err)
 	}
@@ -279,7 +278,8 @@ func ExampleSingle() {
 	upperCaseHandler := ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		return bytes.ToUpper(request), nil
 	})
-	go ondari.Serve(ctx, ondari.Single(port), upperCaseHandler)
+	protocol := ondari.NewProtocol(framing.Raw(0), mux.Sequential())
+	go ondari.Serve(ctx, ondari.Single(port), upperCaseHandler, protocol)
 
 	for _, message := range []string{"first", "second"} {
 		end, err := device.Accept()
@@ -287,7 +287,7 @@ func ExampleSingle() {
 			fmt.Println(err)
 			return
 		}
-		client, err := ondari.NewClient(end)
+		client, err := ondari.NewClient(end, protocol)
 		if err != nil {
 			fmt.Println(err)
 			return

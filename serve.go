@@ -31,22 +31,22 @@ type Acceptor interface {
 // should return when their context ends. When ctx ends, Serve returns the
 // error of ctx; otherwise it returns the error from Accept.
 //
-// It fails at once if acceptor or handler is nil, if [WithFraming] or
-// [WithMux] were given nil, or if the mux strategy refuses to serve. Errors of
+// It fails at once if acceptor or handler is nil, if protocol lacks a
+// framing or a mux, or if the mux strategy refuses to serve. Errors of
 // single channels are logged and do not end Serve.
-func Serve(ctx context.Context, acceptor Acceptor, handler Handler, opts ...ServeOption) error {
+func Serve(ctx context.Context, acceptor Acceptor, handler Handler, protocol Protocol, opts ...ServeOption) error {
 	if acceptor == nil {
 		return errors.New("ondari: nil acceptor")
 	}
 	defer acceptor.Close()
-	s := newServeSettings(opts)
+	s := newServeSettings(protocol, opts)
 	if handler == nil {
 		return errors.New("ondari: nil handler")
 	}
-	if s.framing == nil || s.mux == nil {
-		return errors.New("ondari: framing and mux must not be nil")
+	if err := s.protocol.validate(); err != nil {
+		return err
 	}
-	if _, err := s.mux.Responder(s.link(nopChannel{})); err != nil {
+	if _, err := s.protocol.mux.Responder(s.link(nopChannel{})); err != nil {
 		return err
 	}
 	srv := &server{settings: s, handler: s.wrap(handler), channels: make(map[io.Closer]struct{})}
@@ -134,7 +134,7 @@ func (srv *server) run(parent context.Context, acceptor Acceptor) error {
 }
 
 func (srv *server) serveChannel(ctx context.Context, channel io.ReadWriteCloser) error {
-	responder, err := srv.settings.mux.Responder(srv.settings.link(channel))
+	responder, err := srv.settings.protocol.mux.Responder(srv.settings.link(channel))
 	if err != nil {
 		channel.Close()
 		return err

@@ -19,10 +19,7 @@ Runnable programs are in [examples](examples).
 ## Assembling a protocol
 
 ```go
-protocol := ondari.Options(
-    ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-    ondari.WithMux(mux.TagPrefix(4)),
-)
+protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 
 client, err := ondari.NewClient(channel, protocol)
 response, err := client.Send(ctx, request)
@@ -31,9 +28,11 @@ err = ondari.ServeConn(ctx, channel, handler, protocol)
 err = ondari.Serve(ctx, acceptor, handler, protocol)
 ```
 
-The same value configures both sides. Without options a channel uses
-`framing.Raw` and `mux.Sequential`. Later options override earlier ones, and
-`Options` can be nested.
+A `Protocol` holds what both sides must agree on, the framing and the mux, and
+the same value is given to both. Both are required: `framing.Raw` and
+`mux.Sequential` exist, but only when asked for. Everything that is the local
+policy of one side, such as timeouts, reconnection, logging or middleware, is
+given as options after the protocol, in the same call.
 
 Typed messages go through a codec:
 
@@ -67,7 +66,10 @@ handler := ondari.HandlerFunc(func(ctx context.Context, request []byte) ([]byte,
 })
 ```
 
-Options stay functions: they only make sense inside the package that defines them.
+Options are created by the `With...` functions. Other packages, such as the
+transports, define their own by embedding `ondari.ClientExtension` or
+`ondari.ServeExtension`, so they can be passed in the same call as the options of
+`ondari`; `ondari.SplitClientOptions` and `ondari.SplitServeOptions` pick them out.
 
 ## How the layers stack
 
@@ -98,9 +100,9 @@ This is still a framing decision. `framing.Prefixed` reads a fixed number of byt
 and then delegates to another framing:
 
 ```go
-ondari.Options(
-    ondari.WithFraming(framing.Prefixed(4, framing.Enclosed(framing.Byte('<'), framing.Byte('>')))),
-    ondari.WithMux(mux.TagPrefix(4)),
+ondari.NewProtocol(
+    framing.Prefixed(4, framing.Enclosed(framing.Byte('<'), framing.Byte('>'))),
+    mux.TagPrefix(4),
 )
 ```
 
@@ -249,8 +251,7 @@ client, err := ondari.Connect(ctx, tcp.NewDialer("server.example:1500"), protoco
 Over TCP, `tcp.Dial` does the same in one call:
 
 ```go
-client, err := tcp.Dial(ctx, "server.example:1500",
-    ondari.ClientOptions(protocol, ondari.WithReconnect(backoff)))
+client, err := tcp.Dial(ctx, "server.example:1500", protocol, ondari.WithReconnect(backoff))
 ```
 
 - `Connect` opens the first channel right away and fails if it cannot.
@@ -394,11 +395,18 @@ err = tcp.ServeTLS(ctx, ":1500", handler, protocol,
 )
 ```
 
-The protocol argument takes the ondari options as one value: `ondari.Options` for
-both sides, and `ondari.ClientOptions` or `ondari.ServeOptions` to add options of
-one side, such as `ondari.WithReconnect`, which makes `tcp.Dial` reconnect. The options after it
-configure TCP: `tcp.WithTimeout` and `tcp.WithTLS` for `Dial`, the listen options
-for `Serve`.
+The options after the protocol mix the options of the client or server, such as
+`ondari.WithReconnect`, which makes `tcp.Dial` reconnect, with the options of TCP:
+`tcp.WithTimeout` and `tcp.WithTLS` for `Dial`, `tcp.WithServerTLS` and
+`tcp.WithHandshakeTimeout` for `Serve`:
+
+```go
+client, err := tcp.Dial(ctx, "server.example:1500", protocol,
+    ondari.WithReconnect(nil),
+    tcp.WithTLS(tcp.TrustFiles("ca.pem")),
+    tcp.WithTimeout(5*time.Second),
+)
+```
 
 The pieces work on their own too. `tcp.NewDialer` returns an `ondari.Opener`
 and `tcp.Listen` an `ondari.Acceptor`:
@@ -547,7 +555,7 @@ Everything the package provides is safe for concurrent use:
 - Built-in framers accept concurrent `ReadFrame` calls and concurrent `WriteFrame`
   calls; each call reads or writes one whole frame. Reading and writing proceed
   independently of each other.
-- Options, framing factories, mux strategies and codecs are plain values that can
+- Protocols, options, framing factories, mux strategies and codecs are plain values that can
   be shared by any number of channels at once.
 - Observers receive their own copy of each frame, and observers of one framer see
   frames in the order they were read or written.

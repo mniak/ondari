@@ -21,10 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-	ondari.WithMux(mux.TagPrefix(4)),
-)
+var protocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 
 var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return bytes.ToUpper(request), nil
@@ -461,7 +458,7 @@ func TestRequestTimeoutOverTCPUsesDeadlines(t *testing.T) {
 			case <-ctx.Done():
 			}
 			return r, nil
-		}), ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
+		}), ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential()))
 	}()
 	defer func() {
 		cancel()
@@ -470,7 +467,7 @@ func TestRequestTimeoutOverTCPUsesDeadlines(t *testing.T) {
 
 	conn, err := dialConn(context.Background(), ln.Addr().String())
 	require.NoError(t, err)
-	c, err := ondari.NewClient(conn, ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithRequestTimeout(100*time.Millisecond))
+	c, err := ondari.NewClient(conn, ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential()), ondari.WithRequestTimeout(100*time.Millisecond))
 	require.NoError(t, err)
 	defer c.Close()
 

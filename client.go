@@ -35,9 +35,8 @@ var (
 	ErrUnavailable = errors.New("ondari: not connected")
 	// ErrNeedsOpener is returned by [NewClient] when given [WithReconnect],
 	// since reconnecting needs an [Opener]; use [Connect] instead.
-	ErrNeedsOpener  = errors.New("ondari: reconnecting needs an opener, use Connect")
-	errNilOpener    = errors.New("ondari: nil opener")
-	errInvalidSetup = errors.New("ondari: framing and mux must not be nil")
+	ErrNeedsOpener = errors.New("ondari: reconnecting needs an opener, use Connect")
+	errNilOpener   = errors.New("ondari: nil opener")
 )
 
 // Opener opens a new channel each time Open is called. Open must honor ctx,
@@ -116,19 +115,19 @@ type Client struct {
 	lastErr  error
 }
 
-// NewClient returns a client that sends requests over channel, configured by
-// opts. The client lives as long as the channel: once the channel breaks, every
+// NewClient returns a client that sends requests over channel, speaking
+// protocol and configured by opts. The client lives as long as the channel: once the channel breaks, every
 // request fails with [ErrNotSent] and [Client.Err] reports why.
 //
-// NewClient fails if channel is nil, if [WithFraming] or [WithMux] were given
-// nil, if the mux strategy refuses the channel, or with [ErrNeedsOpener] if
+// NewClient fails if channel is nil, if protocol lacks a framing or a
+// mux, if the mux strategy refuses the channel, or with [ErrNeedsOpener] if
 // [WithReconnect] was given. Except when channel is nil, the channel is closed
 // when NewClient fails.
-func NewClient(channel io.ReadWriteCloser, opts ...ClientOption) (*Client, error) {
+func NewClient(channel io.ReadWriteCloser, protocol Protocol, opts ...ClientOption) (*Client, error) {
 	if channel == nil {
 		return nil, errors.New("ondari: nil channel")
 	}
-	s := newClientSettings(opts)
+	s := newClientSettings(protocol, opts)
 	if err := s.validate(); err != nil {
 		channel.Close()
 		return nil, err
@@ -141,18 +140,18 @@ func NewClient(channel io.ReadWriteCloser, opts ...ClientOption) (*Client, error
 }
 
 // Connect opens a channel with opener and returns a client that sends requests
-// over it, configured by opts. It fails if opener is nil, if [WithFraming] or
-// [WithMux] were given nil, if the first Open fails or returns a nil channel,
+// over it, speaking protocol and configured by opts. It fails if opener is nil, if protocol lacks a
+// framing or a mux, if the first Open fails or returns a nil channel,
 // or if the mux strategy refuses the channel.
 //
 // Without [WithReconnect] the client behaves like one from [NewClient]. With
 // it, a broken or idle channel is replaced by calling Open again on the next
 // request.
-func Connect(ctx context.Context, opener Opener, opts ...ClientOption) (*Client, error) {
+func Connect(ctx context.Context, opener Opener, protocol Protocol, opts ...ClientOption) (*Client, error) {
 	if opener == nil {
 		return nil, errNilOpener
 	}
-	s := newClientSettings(opts)
+	s := newClientSettings(protocol, opts)
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
@@ -167,10 +166,7 @@ func Connect(ctx context.Context, opener Opener, opts ...ClientOption) (*Client,
 }
 
 func (s *clientSettings) validate() error {
-	if s.framing == nil || s.mux == nil {
-		return errInvalidSetup
-	}
-	return nil
+	return s.protocol.validate()
 }
 
 func newClient(s *clientSettings, opener Opener, channel io.ReadWriteCloser) (*Client, error) {
@@ -185,7 +181,7 @@ func newClient(s *clientSettings, opener Opener, channel io.ReadWriteCloser) (*C
 }
 
 func (c *Client) open(channel io.ReadWriteCloser) (*connection, error) {
-	requester, err := c.s.mux.Requester(c.s.link(channel))
+	requester, err := c.s.protocol.mux.Requester(c.s.link(channel))
 	if err != nil {
 		channel.Close()
 		return nil, err

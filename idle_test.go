@@ -36,8 +36,8 @@ func TestClientIdleTimeoutClosesTheConnection(t *testing.T) {
 
 func TestClientIdleTimeoutStartsWithTheConnection(t *testing.T) {
 	a, b := channel.Pipe()
-	serve(t, b, upperCaseHandler)
-	c, err := ondari.NewClient(a, ondari.WithIdleTimeout(idle))
+	serve(t, b, upperCaseHandler, raw)
+	c, err := ondari.NewClient(a, raw, ondari.WithIdleTimeout(idle))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -115,7 +115,7 @@ func TestClientWithoutIdleTimeoutKeepsTheConnection(t *testing.T) {
 func TestServeConnIdleTimeout(t *testing.T) {
 	a, b := channel.Pipe()
 	defer a.Close()
-	done := serve(t, b, upperCaseHandler, ondari.WithIdleTimeout(idle))
+	done := serve(t, b, upperCaseHandler, raw, ondari.WithIdleTimeout(idle))
 
 	select {
 	case err := <-done:
@@ -133,7 +133,7 @@ func TestServeConnIdleTimeoutSparesActiveClients(t *testing.T) {
 		return r, nil
 	}
 	a, b := channel.Pipe()
-	serve(t, b, ondari.HandlerFunc(slow), ondari.Options(tagged, ondari.WithIdleTimeout(idle)))
+	serve(t, b, ondari.HandlerFunc(slow), tagged, ondari.WithIdleTimeout(idle))
 	c, err := ondari.NewClient(a, tagged)
 	require.NoError(t, err)
 	defer c.Close()
@@ -146,7 +146,7 @@ func TestServeConnIdleTimeoutSparesActiveClients(t *testing.T) {
 }
 
 func TestServeIdleTimeoutIsPerChannel(t *testing.T) {
-	d := newDialer(t, upperCaseHandler, ondari.Options(tagged, ondari.WithIdleTimeout(idle)))
+	d := newDialer(t, upperCaseHandler, tagged, ondari.WithIdleTimeout(idle))
 	quiet, err := ondari.Connect(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer quiet.Close()

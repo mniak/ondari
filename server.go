@@ -20,22 +20,22 @@ import (
 //
 // ServeConn returns the error of ctx when ctx ended, [ErrIdle] when the channel
 // was closed by [WithIdleTimeout], and otherwise the error that ended the
-// channel. It fails at once if channel or handler is nil, if [WithFraming] or
-// [WithMux] were given nil, or if the mux strategy refuses the channel.
-func ServeConn(ctx context.Context, channel io.ReadWriteCloser, handler Handler, opts ...ServeOption) error {
+// channel. It fails at once if channel or handler is nil, if protocol lacks a
+// framing or a mux, or if the mux strategy refuses the channel.
+func ServeConn(ctx context.Context, channel io.ReadWriteCloser, handler Handler, protocol Protocol, opts ...ServeOption) error {
 	if channel == nil {
 		return errors.New("ondari: nil channel")
 	}
-	s := newServeSettings(opts)
+	s := newServeSettings(protocol, opts)
 	if handler == nil {
 		channel.Close()
 		return errors.New("ondari: nil handler")
 	}
-	if s.framing == nil || s.mux == nil {
+	if err := s.protocol.validate(); err != nil {
 		channel.Close()
-		return errors.New("ondari: framing and mux must not be nil")
+		return err
 	}
-	responder, err := s.mux.Responder(s.link(channel))
+	responder, err := s.protocol.mux.Responder(s.link(channel))
 	if err != nil {
 		channel.Close()
 		return err

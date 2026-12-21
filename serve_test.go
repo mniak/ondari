@@ -68,14 +68,14 @@ func (a *memAcceptor) connect(t *testing.T) io.ReadWriteCloser {
 	return clientEnd
 }
 
-func startServe(t *testing.T, acceptor ondari.Acceptor, handler ondari.Handler, opts ...ondari.ServeOption) (cancel func(), done <-chan error) {
+func startServe(t *testing.T, acceptor ondari.Acceptor, handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) (cancel func(), done <-chan error) {
 	t.Helper()
 	ctx, cancelCtx := context.WithCancel(context.Background())
 	errs := make(chan error, 1)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		errs <- ondari.Serve(ctx, acceptor, handler, opts...)
+		errs <- ondari.Serve(ctx, acceptor, handler, protocol, opts...)
 	}()
 	t.Cleanup(func() {
 		cancelCtx()
@@ -90,12 +90,12 @@ func startServe(t *testing.T, acceptor ondari.Acceptor, handler ondari.Handler, 
 
 func TestServeHandlesManyChannelsAtOnce(t *testing.T) {
 	acceptor := newMemAcceptor()
-	opts := []ondari.Option{ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4))}
-	startServe(t, acceptor, upperCaseHandler, opts[0], opts[1])
+	protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
+	startServe(t, acceptor, upperCaseHandler, protocol)
 
 	var wg sync.WaitGroup
 	for client := range 5 {
-		c, err := ondari.NewClient(acceptor.connect(t), opts[0], opts[1])
+		c, err := ondari.NewClient(acceptor.connect(t), protocol)
 		require.NoError(t, err)
 		defer c.Close()
 		for req := range 20 {
@@ -114,7 +114,7 @@ func TestServeHandlesManyChannelsAtOnce(t *testing.T) {
 
 func TestServeChannelsAreIndependent(t *testing.T) {
 	acceptor := newMemAcceptor()
-	lp := ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE))
+	lp := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential())
 	startServe(t, acceptor, upperCaseHandler, lp)
 
 	bad := acceptor.connect(t)
@@ -132,11 +132,11 @@ func TestServeChannelsAreIndependent(t *testing.T) {
 
 func TestServeShutdownClosesEveryChannel(t *testing.T) {
 	acceptor := newMemAcceptor()
-	cancel, done := startServe(t, acceptor, upperCaseHandler)
+	cancel, done := startServe(t, acceptor, upperCaseHandler, raw)
 
 	var clients []*ondari.Client
 	for range 3 {
-		c, err := ondari.NewClient(acceptor.connect(t))
+		c, err := ondari.NewClient(acceptor.connect(t), raw)
 		require.NoError(t, err)
 		defer c.Close()
 		_, err = c.Send(context.Background(), []byte("up"))
@@ -169,9 +169,9 @@ func TestServeWaitsForHandlersThatObserveCancellation(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		finished.Store(true)
 		return nil, ctx.Err()
-	}), ondari.WithMux(mux.TagPrefix(4)))
+	}), ondari.NewProtocol(framing.Raw(0), mux.TagPrefix(4)))
 
-	c, err := ondari.NewClient(acceptor.connect(t), ondari.WithMux(mux.TagPrefix(4)))
+	c, err := ondari.NewClient(acceptor.connect(t), ondari.NewProtocol(framing.Raw(0), mux.TagPrefix(4)))
 	require.NoError(t, err)
 	defer c.Close()
 	go c.Send(context.Background(), []byte("hang"))
@@ -196,9 +196,9 @@ func TestServeRetriesTemporaryAcceptErrors(t *testing.T) {
 	acceptor := newMemAcceptor()
 	acceptor.errs <- temporaryError{}
 	acceptor.errs <- temporaryError{}
-	startServe(t, acceptor, upperCaseHandler)
+	startServe(t, acceptor, upperCaseHandler, raw)
 
-	c, err := ondari.NewClient(acceptor.connect(t))
+	c, err := ondari.NewClient(acceptor.connect(t), raw)
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -212,7 +212,7 @@ func TestServeStopsOnPermanentAcceptErrors(t *testing.T) {
 	acceptor := newMemAcceptor()
 	acceptor.errs <- boom
 
-	err := ondari.Serve(context.Background(), acceptor, upperCaseHandler)
+	err := ondari.Serve(context.Background(), acceptor, upperCaseHandler, raw)
 
 	assert.ErrorIs(t, err, boom)
 	assert.GreaterOrEqual(t, acceptor.closes.Load(), int32(1))
@@ -220,12 +220,12 @@ func TestServeStopsOnPermanentAcceptErrors(t *testing.T) {
 
 func TestServeRejectsInvalidSetups(t *testing.T) {
 	tests := map[string]func(ondari.Acceptor) error{
-		"nil handler": func(a ondari.Acceptor) error { return ondari.Serve(context.Background(), a, nil) },
+		"nil handler": func(a ondari.Acceptor) error { return ondari.Serve(context.Background(), a, nil, raw) },
 		"nil framing": func(a ondari.Acceptor) error {
-			return ondari.Serve(context.Background(), a, upperCaseHandler, ondari.WithFraming(nil))
+			return ondari.Serve(context.Background(), a, upperCaseHandler, ondari.NewProtocol(nil, mux.Sequential()))
 		},
 		"invalid mux": func(a ondari.Acceptor) error {
-			return ondari.Serve(context.Background(), a, upperCaseHandler, ondari.WithMux(mux.TagPrefix(0)))
+			return ondari.Serve(context.Background(), a, upperCaseHandler, ondari.NewProtocol(framing.Raw(0), mux.TagPrefix(0)))
 		},
 	}
 	for name, run := range tests {
@@ -237,7 +237,7 @@ func TestServeRejectsInvalidSetups(t *testing.T) {
 	}
 
 	t.Run("nil acceptor", func(t *testing.T) {
-		assert.Error(t, ondari.Serve(context.Background(), nil, upperCaseHandler))
+		assert.Error(t, ondari.Serve(context.Background(), nil, upperCaseHandler, raw))
 	})
 }
 
@@ -246,7 +246,7 @@ func TestServeAlreadyCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := ondari.Serve(ctx, acceptor, upperCaseHandler)
+	err := ondari.Serve(ctx, acceptor, upperCaseHandler, raw)
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -270,7 +270,7 @@ func (c *closeWaitsForEveryUser) Close() error {
 
 func TestServeDoesNotHoldItsLockWhileClosingChannels(t *testing.T) {
 	acceptor := newMemAcceptor()
-	cancel, done := startServe(t, acceptor, upperCaseHandler)
+	cancel, done := startServe(t, acceptor, upperCaseHandler, raw)
 
 	for range 5 {
 		clientEnd, serverEnd := testchan.Pair()

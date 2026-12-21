@@ -48,24 +48,31 @@ const (
 
 // Option configures how a port is opened. The defaults are
 // [DefaultBaudRate], 8 data bits, no parity and one stop bit.
-type Option func(*bugst.Mode)
+//
+// An Option is both an ondari.ClientOption and an ondari.ServeOption, so it
+// is given to [Dial] and [Serve] among the options of the client or server.
+type Option struct {
+	ondari.ClientExtension
+	ondari.ServeExtension
+	apply func(*bugst.Mode)
+}
 
 // Baud sets the speed in bits per second.
-func Baud(rate int) Option { return func(m *bugst.Mode) { m.BaudRate = rate } }
+func Baud(rate int) Option { return Option{apply: func(m *bugst.Mode) { m.BaudRate = rate }} }
 
 // DataBits sets the number of data bits, usually 7 or 8.
-func DataBits(n int) Option { return func(m *bugst.Mode) { m.DataBits = n } }
+func DataBits(n int) Option { return Option{apply: func(m *bugst.Mode) { m.DataBits = n }} }
 
 // WithParity sets the parity mode.
-func WithParity(p Parity) Option { return func(m *bugst.Mode) { m.Parity = p } }
+func WithParity(p Parity) Option { return Option{apply: func(m *bugst.Mode) { m.Parity = p }} }
 
 // WithStopBits sets the number of stop bits.
-func WithStopBits(s StopBits) Option { return func(m *bugst.Mode) { m.StopBits = s } }
+func WithStopBits(s StopBits) Option { return Option{apply: func(m *bugst.Mode) { m.StopBits = s }} }
 
 func mode(opts []Option) *bugst.Mode {
 	m := &bugst.Mode{BaudRate: DefaultBaudRate, DataBits: 8, Parity: NoParity, StopBits: OneStopBit}
 	for _, opt := range opts {
-		opt(m)
+		opt.apply(m)
 	}
 	return m
 }
@@ -102,24 +109,19 @@ func (p *Port) Open(ctx context.Context) (io.ReadWriteCloser, error) {
 }
 
 // Dial opens the port name and returns a client that speaks protocol over
-// it. It is ondari.Connect with a [Port].
-func Dial(ctx context.Context, name string, protocol ondari.ClientOption, opts ...Option) (*ondari.Client, error) {
-	var clientOpts []ondari.ClientOption
-	if protocol != nil {
-		clientOpts = append(clientOpts, protocol)
-	}
-	return ondari.Connect(ctx, NewPort(name, opts...), clientOpts...)
+// it. opts mixes the options of the client with the [Option] values of
+// this package. It is ondari.Connect with a [Port].
+func Dial(ctx context.Context, name string, protocol ondari.Protocol, opts ...ondari.ClientOption) (*ondari.Client, error) {
+	portOpts, clientOpts := ondari.SplitClientOptions[Option](opts)
+	return ondari.Connect(ctx, NewPort(name, portOpts...), protocol, clientOpts...)
 }
 
 // Serve answers requests arriving on the port name with handler, speaking
 // protocol, until ctx ends. It is ondari.Serve with ondari.Single, so the
 // port is reopened whenever it fails or closes.
-func Serve(ctx context.Context, name string, handler ondari.Handler, protocol ondari.ServeOption, opts ...Option) error {
-	var serveOpts []ondari.ServeOption
-	if protocol != nil {
-		serveOpts = append(serveOpts, protocol)
-	}
-	return ondari.Serve(ctx, ondari.Single(NewPort(name, opts...)), handler, serveOpts...)
+func Serve(ctx context.Context, name string, handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) error {
+	portOpts, serveOpts := ondari.SplitServeOptions[Option](opts)
+	return ondari.Serve(ctx, ondari.Single(NewPort(name, portOpts...)), handler, protocol, serveOpts...)
 }
 
 // Ports lists the serial ports present on the system.

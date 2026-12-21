@@ -22,12 +22,11 @@ import (
 
 	"github.com/mniak/ondari"
 	"github.com/mniak/ondari/framing"
+	"github.com/mniak/ondari/mux"
 	"github.com/mniak/ondari/transport/serial"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.Enclosed(framing.Byte(0x02), framing.Byte(0x03))),
-)
+var protocol = ondari.NewProtocol(framing.Enclosed(framing.Byte(0x02), framing.Byte(0x03)), mux.Sequential())
 
 var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return bytes.ToUpper(request), nil
@@ -72,9 +71,7 @@ func list() error {
 }
 
 func call(ctx context.Context, port string, baud int, words []string) error {
-	client, err := serial.Dial(ctx, port, ondari.ClientOptions(protocol,
-		ondari.WithRequestTimeout(2*time.Second),
-	), serial.Baud(baud))
+	client, err := serial.Dial(ctx, port, protocol, ondari.WithRequestTimeout(2*time.Second), serial.Baud(baud))
 	if err != nil {
 		return err
 	}

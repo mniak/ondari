@@ -33,21 +33,18 @@ func run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	protocol := ondari.Options(
-		ondari.WithFraming(framing.Enclosed(framing.Byte(0x02), framing.Byte(0x03))),
-		ondari.WithMux(mux.TagPrefix(2)),
-	)
+	protocol := ondari.NewProtocol(framing.Enclosed(framing.Byte(0x02), framing.Byte(0x03)), mux.TagPrefix(2))
 
 	clientEnd, serverEnd := channel.Pipe()
 	go ondari.ServeConn(ctx, serverEnd, upperCaseHandler, protocol)
 
 	fmt.Println("== raw bytes seen by the client ==")
 	traced := channel.Trace(clientEnd, channel.TraceTo(os.Stdout))
-	client, err := ondari.NewClient(traced, ondari.ClientOptions(protocol,
+	client, err := ondari.NewClient(traced, protocol,
 		ondari.WithObserver(framing.ObserverFunc(func(dir framing.Direction, frame []byte) {
 			fmt.Printf("frame %s: % x\n", dir, frame)
 		})),
-	))
+	)
 	if err != nil {
 		return err
 	}

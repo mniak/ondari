@@ -15,12 +15,11 @@ import (
 
 	"github.com/mniak/ondari"
 	"github.com/mniak/ondari/framing"
+	"github.com/mniak/ondari/mux"
 	"github.com/mniak/ondari/transport/tcp"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-)
+var protocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential())
 
 func serverNameHandler(name string) ondari.Handler {
 	return ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
@@ -53,11 +52,9 @@ func run() error {
 		return err
 	}
 
-	client, err := tcp.Dial(ctx, address,
-		ondari.ClientOptions(protocol,
-			ondari.WithReconnect(ondari.ExponentialBackoff(50*time.Millisecond, time.Second)),
-			ondari.WithRequestTimeout(time.Second),
-		),
+	client, err := tcp.Dial(ctx, address, protocol,
+		ondari.WithReconnect(ondari.ExponentialBackoff(50*time.Millisecond, time.Second)),
+		ondari.WithRequestTimeout(time.Second),
 	)
 	if err != nil {
 		return err

@@ -20,16 +20,15 @@
 //
 // # Assembling a protocol
 //
-// The framing and mux are chosen with [WithFraming] and [WithMux], and can be
-// grouped with [Options] so that one value configures both sides:
+// A [Protocol] is what both ends must agree on: the framing and the mux. It
+// is built with [NewProtocol], both required, and the same value is given to
+// the client and to the server:
 //
-//	protocol := ondari.Options(
-//		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-//		ondari.WithMux(mux.TagPrefix(4)),
-//	)
+//	protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 //
-// Without options, a channel uses [framing.Raw] with a zero buffer size and
-// [mux.Sequential]. Later options override earlier ones.
+// Everything else is the local policy of one side, such as timeouts,
+// reconnection, logging or middleware, and is given as options after the
+// protocol, in the same call.
 //
 // # Quick start: client
 //

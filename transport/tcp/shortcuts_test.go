@@ -103,7 +103,7 @@ func TestDialWithReconnect(t *testing.T) {
 	stop := start()
 
 	c := dialEventually(t, func() (*ondari.Client, error) {
-		return tcp.Dial(context.Background(), address, ondari.ClientOptions(protocol, ondari.WithReconnect(nil)))
+		return tcp.Dial(context.Background(), address, protocol, ondari.WithReconnect(nil))
 	})
 	stop()
 	_, err := c.Send(context.Background(), []byte("down"))
@@ -116,19 +116,12 @@ func TestDialWithReconnect(t *testing.T) {
 	}, 5*time.Second, 20*time.Millisecond)
 }
 
-func TestShortcutsWithoutProtocol(t *testing.T) {
-	address := freeAddress(t)
-	serveInBackground(t, func(ctx context.Context) error {
-		return tcp.Serve(ctx, address, upperCaseHandler, nil)
-	})
+func TestShortcutsRejectIncompleteProtocol(t *testing.T) {
+	err := tcp.Serve(context.Background(), freeAddress(t), upperCaseHandler, ondari.Protocol{})
+	require.Error(t, err)
 
-	c := dialEventually(t, func() (*ondari.Client, error) {
-		return tcp.Dial(context.Background(), address, nil)
-	})
-	got, err := c.Send(context.Background(), []byte("abc"))
-
-	require.NoError(t, err)
-	assert.Equal(t, "ABC", string(got))
+	_, err = tcp.Dial(context.Background(), freeAddress(t), ondari.Protocol{})
+	require.Error(t, err)
 }
 
 func TestServeFailsWhenItCannotListen(t *testing.T) {

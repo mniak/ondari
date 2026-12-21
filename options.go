@@ -56,17 +56,11 @@ type ServeOption interface {
 }
 
 type settings struct {
-	framing    framing.Factory
-	mux        mux.Strategy
+	protocol   Protocol
 	logger     *slog.Logger
 	observers  []framing.Observer
 	middleware []Middleware
 	idle       time.Duration
-}
-
-func (s *settings) defaults() {
-	s.framing = framing.Raw(0)
-	s.mux = mux.Sequential()
 }
 
 func (s *settings) log() *slog.Logger {
@@ -83,7 +77,7 @@ func (s *settings) link(channel io.ReadWriteCloser) mux.Link {
 func (s *settings) linkWithLimit(channel io.ReadWriteCloser, maxInFlight int) mux.Link {
 	return mux.Link{
 		Conn:        channel,
-		Framer:      framing.Observe(s.framing, s.observers...).NewFramer(channel),
+		Framer:      framing.Observe(s.protocol.framing, s.observers...).NewFramer(channel),
 		Logger:      s.logger,
 		MaxInFlight: maxInFlight,
 	}
@@ -107,18 +101,18 @@ func (s *serveSettings) link(channel io.ReadWriteCloser) mux.Link {
 	return s.linkWithLimit(channel, s.maxHandlers)
 }
 
-func newClientSettings(opts []ClientOption) *clientSettings {
+func newClientSettings(protocol Protocol, opts []ClientOption) *clientSettings {
 	s := &clientSettings{}
-	s.defaults()
+	s.protocol = protocol
 	for _, opt := range opts {
 		opt.applyClient(s)
 	}
 	return s
 }
 
-func newServeSettings(opts []ServeOption) *serveSettings {
+func newServeSettings(protocol Protocol, opts []ServeOption) *serveSettings {
 	s := &serveSettings{}
-	s.defaults()
+	s.protocol = protocol
 	for _, opt := range opts {
 		opt.applyServe(s)
 	}
@@ -137,20 +131,6 @@ func (o clientOption) applyClient(s *clientSettings) { o(s) }
 type serveOption func(*serveSettings)
 
 func (o serveOption) applyServe(s *serveSettings) { o(s) }
-
-// WithFraming sets how messages are delimited on the channel. The default is
-// [framing.Raw] with a zero buffer size. A nil factory makes [NewClient],
-// [Connect], [Serve] and [ServeConn] fail.
-func WithFraming(f framing.Factory) Option {
-	return sharedOption(func(s *settings) { s.framing = f })
-}
-
-// WithMux sets how responses are matched to requests. The default is
-// [mux.Sequential]. A nil strategy makes [NewClient], [Connect], [Serve] and
-// [ServeConn] fail.
-func WithMux(m mux.Strategy) Option {
-	return sharedOption(func(s *settings) { s.mux = m })
-}
 
 // WithLogger sets the logger for connection events, failures and recovered
 // panics. By default, and when l is nil, nothing is logged.
@@ -216,53 +196,44 @@ func WithErrorResponder(r ErrorResponder) ServeOption {
 	return serveOption(func(s *serveSettings) { s.errorResponder = r })
 }
 
-type options []Option
+// ClientExtension is embedded by option types defined in other packages, such
+// as the dial options of a transport, so that they can be given among the
+// [ClientOption] values of a call. Clients ignore them: the function that
+// receives the options picks out its own.
+type ClientExtension struct{}
 
-func (o options) applyClient(s *clientSettings) {
-	for _, opt := range o {
-		opt.applyClient(s)
+func (ClientExtension) applyClient(*clientSettings) {}
+
+// ServeExtension is embedded by option types defined in other packages, such
+// as the listen options of a transport, so that they can be given among the
+// [ServeOption] values of a call. Servers ignore them: the function that
+// receives the options picks out its own.
+type ServeExtension struct{}
+
+func (ServeExtension) applyServe(*serveSettings) {}
+
+// SplitClientOptions separates the options of type T, defined by another
+// package with [ClientExtension], from the rest, keeping their order.
+func SplitClientOptions[T ClientOption](opts []ClientOption) (own []T, rest []ClientOption) {
+	for _, opt := range opts {
+		if o, ok := opt.(T); ok {
+			own = append(own, o)
+		} else {
+			rest = append(rest, opt)
+		}
 	}
+	return own, rest
 }
 
-func (o options) applyServe(s *serveSettings) {
-	for _, opt := range o {
-		opt.applyServe(s)
+// SplitServeOptions separates the options of type T, defined by another
+// package with [ServeExtension], from the rest, keeping their order.
+func SplitServeOptions[T ServeOption](opts []ServeOption) (own []T, rest []ServeOption) {
+	for _, opt := range opts {
+		if o, ok := opt.(T); ok {
+			own = append(own, o)
+		} else {
+			rest = append(rest, opt)
+		}
 	}
-}
-
-// Options groups opts into a single [Option], applied in order, so that one
-// value can describe a protocol for both clients and servers. Options can be
-// nested, and later options override earlier ones.
-func Options(opts ...Option) Option {
-	return options(append([]Option(nil), opts...))
-}
-
-type clientOptions []ClientOption
-
-func (o clientOptions) applyClient(s *clientSettings) {
-	for _, opt := range o {
-		opt.applyClient(s)
-	}
-}
-
-// ClientOptions groups opts into a single [ClientOption], applied in order.
-// It joins a protocol from [Options] with options that only clients take,
-// such as [WithReconnect], where a single ClientOption is expected.
-func ClientOptions(opts ...ClientOption) ClientOption {
-	return clientOptions(append([]ClientOption(nil), opts...))
-}
-
-type serveOptions []ServeOption
-
-func (o serveOptions) applyServe(s *serveSettings) {
-	for _, opt := range o {
-		opt.applyServe(s)
-	}
-}
-
-// ServeOptions groups opts into a single [ServeOption], applied in order. It
-// joins a protocol from [Options] with options that only servers take, such
-// as [WithErrorResponder], where a single ServeOption is expected.
-func ServeOptions(opts ...ServeOption) ServeOption {
-	return serveOptions(append([]ServeOption(nil), opts...))
+	return own, rest
 }

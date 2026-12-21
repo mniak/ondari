@@ -22,18 +22,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var raw = ondari.NewProtocol(framing.Raw(0), mux.Sequential())
+
 var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return bytes.ToUpper(request), nil
 })
 
-func serve(t *testing.T, channel io.ReadWriteCloser, handler ondari.Handler, opts ...ondari.ServeOption) <-chan error {
+func serve(t *testing.T, channel io.ReadWriteCloser, handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) <-chan error {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		done <- ondari.ServeConn(ctx, channel, handler, opts...)
+		done <- ondari.ServeConn(ctx, channel, handler, protocol, opts...)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -46,7 +48,7 @@ func serve(t *testing.T, channel io.ReadWriteCloser, handler ondari.Handler, opt
 	return done
 }
 
-func pair(t *testing.T, handler ondari.Handler, opts ...ondari.Option) *ondari.Client {
+func pair(t *testing.T, handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.Option) *ondari.Client {
 	t.Helper()
 	clientEnd, serverEnd := testchan.Pair()
 	serveOpts := make([]ondari.ServeOption, len(opts))
@@ -55,8 +57,8 @@ func pair(t *testing.T, handler ondari.Handler, opts ...ondari.Option) *ondari.C
 		serveOpts[i] = o
 		clientOpts[i] = o
 	}
-	serve(t, serverEnd, handler, serveOpts...)
-	c, err := ondari.NewClient(clientEnd, clientOpts...)
+	serve(t, serverEnd, handler, protocol, serveOpts...)
+	c, err := ondari.NewClient(clientEnd, protocol, clientOpts...)
 	require.NoError(t, err)
 	t.Cleanup(func() { c.Close() })
 	return c
@@ -114,7 +116,7 @@ func TestEveryFramingWithEveryCompatibleMux(t *testing.T) {
 	for _, tt := range tests {
 		for _, mname := range tt.muxes {
 			t.Run(tt.name+"/"+mname, func(t *testing.T) {
-				c := pair(t, upperCaseHandler, ondari.WithFraming(tt.framing), ondari.WithMux(muxes[mname]()))
+				c := pair(t, upperCaseHandler, ondari.NewProtocol(tt.framing, muxes[mname]()))
 
 				for _, in := range []string{"abcdefgh", "12345678"} {
 					got, err := c.Send(context.Background(), []byte(in))
@@ -127,7 +129,7 @@ func TestEveryFramingWithEveryCompatibleMux(t *testing.T) {
 }
 
 func TestDefaultsAreRawAndSequential(t *testing.T) {
-	c := pair(t, upperCaseHandler)
+	c := pair(t, upperCaseHandler, raw)
 
 	got, err := c.Send(context.Background(), []byte("plain"))
 	require.NoError(t, err)
@@ -140,7 +142,7 @@ func TestConcurrentRequests(t *testing.T) {
 			c := pair(t, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 				time.Sleep(time.Millisecond)
 				return append([]byte("re:"), request...), nil
-			}), ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(m()))
+			}), ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), m()))
 
 			var wg sync.WaitGroup
 			for i := range 50 {
@@ -162,7 +164,7 @@ func TestRejectedRequestsDoNotBreakTheChannel(t *testing.T) {
 	t.Run("payload too large for the header", func(t *testing.T) {
 		for name, m := range map[string]func() mux.Strategy{"sequential": mux.Sequential, "pipelined": func() mux.Strategy { return mux.Pipelined(0) }, "tag prefix": func() mux.Strategy { return mux.TagPrefix(4) }} {
 			t.Run(name, func(t *testing.T) {
-				c := pair(t, upperCaseHandler, ondari.WithFraming(framing.LengthPrefix(framing.Uint8)), ondari.WithMux(m()))
+				c := pair(t, upperCaseHandler, ondari.NewProtocol(framing.LengthPrefix(framing.Uint8), m()))
 
 				_, err := c.Send(context.Background(), make([]byte, 300))
 				assert.ErrorIs(t, err, framing.ErrRejected)
@@ -176,7 +178,7 @@ func TestRejectedRequestsDoNotBreakTheChannel(t *testing.T) {
 	})
 
 	t.Run("tag containing the delimiter", func(t *testing.T) {
-		c := pair(t, upperCaseHandler, ondari.WithFraming(framing.Terminated(framing.Byte(0))), ondari.WithMux(mux.TagPrefix(1)))
+		c := pair(t, upperCaseHandler, ondari.NewProtocol(framing.Terminated(framing.Byte(0)), mux.TagPrefix(1)))
 
 		for range 255 {
 			_, err := c.Send(context.Background(), []byte("x"))
@@ -194,8 +196,8 @@ func TestRejectedRequestsDoNotBreakTheChannel(t *testing.T) {
 func TestHandlerErrorWithoutResponderEndsTheConversation(t *testing.T) {
 	boom := errors.New("boom")
 	clientEnd, serverEnd := testchan.Pair()
-	done := serve(t, serverEnd, ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { return nil, boom }))
-	c, err := ondari.NewClient(clientEnd, ondari.WithRequestTimeout(2*time.Second))
+	done := serve(t, serverEnd, ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { return nil, boom }), raw)
+	c, err := ondari.NewClient(clientEnd, raw, ondari.WithRequestTimeout(2*time.Second))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -215,16 +217,16 @@ func TestErrorResponderKeepsTheChannelAlive(t *testing.T) {
 	for name, m := range map[string]func() mux.Strategy{"sequential": mux.Sequential, "pipelined": func() mux.Strategy { return mux.Pipelined(0) }, "tag prefix": func() mux.Strategy { return mux.TagPrefix(4) }} {
 		t.Run(name, func(t *testing.T) {
 			clientEnd, serverEnd := testchan.Pair()
-			lp := ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE))
+			protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), m())
 			serve(t, serverEnd, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 				if string(request) == "bad" {
 					return nil, errors.New("rejected")
 				}
 				return upperCaseHandler(nil, request)
-			}), lp, ondari.WithMux(m()), ondari.WithErrorResponder(ondari.ErrorResponderFunc(func(_ context.Context, _ []byte, err error) []byte {
+			}), protocol, ondari.WithErrorResponder(ondari.ErrorResponderFunc(func(_ context.Context, _ []byte, err error) []byte {
 				return []byte("ERR:" + err.Error())
 			})))
-			c, err := ondari.NewClient(clientEnd, lp, ondari.WithMux(m()))
+			c, err := ondari.NewClient(clientEnd, protocol)
 			require.NoError(t, err)
 			defer c.Close()
 
@@ -245,12 +247,12 @@ func TestRequestTimeout(t *testing.T) {
 			release := make(chan struct{})
 			defer close(release)
 			clientEnd, serverEnd := testchan.Pair()
-			lp := ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE))
+			protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), m())
 			serve(t, serverEnd, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 				<-release
 				return request, nil
-			}), lp, ondari.WithMux(m()))
-			c, err := ondari.NewClient(clientEnd, lp, ondari.WithMux(m()), ondari.WithRequestTimeout(50*time.Millisecond))
+			}), protocol)
+			c, err := ondari.NewClient(clientEnd, protocol, ondari.WithRequestTimeout(50*time.Millisecond))
 			require.NoError(t, err)
 			defer c.Close()
 
@@ -270,8 +272,8 @@ func TestRequestTimeoutDoesNotExtendTheCallerDeadline(t *testing.T) {
 	serve(t, serverEnd, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		<-release
 		return request, nil
-	}))
-	c, err := ondari.NewClient(clientEnd, ondari.WithRequestTimeout(time.Hour))
+	}), raw)
+	c, err := ondari.NewClient(clientEnd, raw, ondari.WithRequestTimeout(time.Hour))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -283,7 +285,7 @@ func TestRequestTimeoutDoesNotExtendTheCallerDeadline(t *testing.T) {
 }
 
 func TestClientErrAndClose(t *testing.T) {
-	c := pair(t, upperCaseHandler)
+	c := pair(t, upperCaseHandler, raw)
 	assert.NoError(t, c.Err())
 
 	require.NoError(t, c.Close())
@@ -295,7 +297,7 @@ func TestClientErrAndClose(t *testing.T) {
 
 func TestPeerHangingUpBreaksTheClient(t *testing.T) {
 	clientEnd, serverEnd := testchan.Pair()
-	c, err := ondari.NewClient(clientEnd, ondari.WithMux(mux.TagPrefix(4)))
+	c, err := ondari.NewClient(clientEnd, ondari.NewProtocol(framing.Raw(0), mux.TagPrefix(4)))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -307,17 +309,17 @@ func TestPeerHangingUpBreaksTheClient(t *testing.T) {
 }
 
 func TestNewClientRejectsInvalidSetups(t *testing.T) {
-	_, err := ondari.NewClient(nil)
+	_, err := ondari.NewClient(nil, raw)
 	assert.Error(t, err)
 
-	for name, opt := range map[string]ondari.ClientOption{
-		"invalid mux": ondari.WithMux(mux.TagPrefix(0)),
-		"nil framing": ondari.WithFraming(nil),
-		"nil mux":     ondari.WithMux(nil),
+	for name, protocol := range map[string]ondari.Protocol{
+		"invalid mux": ondari.NewProtocol(framing.Raw(0), mux.TagPrefix(0)),
+		"nil framing": ondari.NewProtocol(nil, mux.Sequential()),
+		"nil mux":     ondari.NewProtocol(framing.Raw(0), nil),
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, b := testchan.Pair()
-			_, err := ondari.NewClient(a, opt)
+			_, err := ondari.NewClient(a, protocol)
 			assert.Error(t, err)
 			_, readErr := b.Read(make([]byte, 1))
 			assert.ErrorIs(t, readErr, io.EOF)
@@ -329,7 +331,7 @@ func TestServeConnLifecycle(t *testing.T) {
 	t.Run("returns nil when the peer hangs up", func(t *testing.T) {
 		clientEnd, serverEnd := testchan.Pair()
 		done := make(chan error, 1)
-		go func() { done <- ondari.ServeConn(context.Background(), serverEnd, upperCaseHandler) }()
+		go func() { done <- ondari.ServeConn(context.Background(), serverEnd, upperCaseHandler, raw) }()
 
 		require.NoError(t, clientEnd.Close())
 
@@ -345,7 +347,7 @@ func TestServeConnLifecycle(t *testing.T) {
 		clientEnd, serverEnd := testchan.Pair()
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { done <- ondari.ServeConn(ctx, serverEnd, upperCaseHandler) }()
+		go func() { done <- ondari.ServeConn(ctx, serverEnd, upperCaseHandler, raw) }()
 
 		cancel()
 
@@ -369,9 +371,9 @@ func TestServeConnLifecycle(t *testing.T) {
 				close(started)
 				<-ctx.Done()
 				return nil, ctx.Err()
-			}), ondari.WithMux(mux.TagPrefix(4)))
+			}), ondari.NewProtocol(framing.Raw(0), mux.TagPrefix(4)))
 		}()
-		c, err := ondari.NewClient(clientEnd, ondari.WithMux(mux.TagPrefix(4)))
+		c, err := ondari.NewClient(clientEnd, ondari.NewProtocol(framing.Raw(0), mux.TagPrefix(4)))
 		require.NoError(t, err)
 		defer c.Close()
 		go c.Send(context.Background(), []byte("hang"))
@@ -388,12 +390,12 @@ func TestServeConnLifecycle(t *testing.T) {
 
 	t.Run("invalid setups close the channel", func(t *testing.T) {
 		tests := map[string]func(io.ReadWriteCloser) error{
-			"nil handler": func(c io.ReadWriteCloser) error { return ondari.ServeConn(context.Background(), c, nil) },
+			"nil handler": func(c io.ReadWriteCloser) error { return ondari.ServeConn(context.Background(), c, nil, raw) },
 			"invalid mux": func(c io.ReadWriteCloser) error {
-				return ondari.ServeConn(context.Background(), c, upperCaseHandler, ondari.WithMux(mux.TagPrefix(0)))
+				return ondari.ServeConn(context.Background(), c, upperCaseHandler, ondari.NewProtocol(framing.Raw(0), mux.TagPrefix(0)))
 			},
 			"nil framing": func(c io.ReadWriteCloser) error {
-				return ondari.ServeConn(context.Background(), c, upperCaseHandler, ondari.WithFraming(nil))
+				return ondari.ServeConn(context.Background(), c, upperCaseHandler, ondari.NewProtocol(nil, mux.Sequential()))
 			},
 		}
 		for name, run := range tests {
@@ -407,7 +409,7 @@ func TestServeConnLifecycle(t *testing.T) {
 	})
 
 	t.Run("nil channel", func(t *testing.T) {
-		assert.Error(t, ondari.ServeConn(context.Background(), nil, upperCaseHandler))
+		assert.Error(t, ondari.ServeConn(context.Background(), nil, upperCaseHandler, raw))
 	})
 }
 
@@ -419,7 +421,7 @@ func (g *greeting) UnmarshalBinary(b []byte) error { g.name = string(b); return 
 func TestTypedMessages(t *testing.T) {
 	c := pair(t, codec.Handler(codec.Binary[greeting](), codec.String(), func(_ context.Context, g *greeting) (string, error) {
 		return "hello, " + g.name, nil
-	}), ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
+	}), ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4)))
 
 	got, err := codec.NewClient(c, codec.Binary[greeting](), codec.String()).Send(context.Background(), &greeting{name: "world"})
 
@@ -440,10 +442,10 @@ func TestProxyBetweenDifferentPipelines(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 		return append([]byte("backend:"), request...), nil
-	}), ondari.WithFraming(framing.Terminated(framing.Byte('\n'))))
+	}), ondari.NewProtocol(framing.Terminated(framing.Byte('\n')), mux.Sequential()))
 
-	middle := pair(t, ondari.HandlerFunc(upstream.Send), ondari.WithFraming(framing.Terminated(framing.Byte(';'))), ondari.WithMux(mux.Pipelined(8)))
-	front := pair(t, ondari.HandlerFunc(middle.Send), ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
+	middle := pair(t, ondari.HandlerFunc(upstream.Send), ondari.NewProtocol(framing.Terminated(framing.Byte(';')), mux.Pipelined(8)))
+	front := pair(t, ondari.HandlerFunc(middle.Send), ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4)))
 
 	var wg sync.WaitGroup
 	for i := range 50 {
@@ -480,11 +482,10 @@ func (l *frameLog) all() []string {
 
 func TestObserversSeeWholeFramesOnBothSides(t *testing.T) {
 	var clientLog, serverLog frameLog
-	lp := ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE))
-	m := ondari.WithMux(mux.TagPrefix(2))
+	protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(2))
 	clientEnd, serverEnd := testchan.Pair()
-	serve(t, serverEnd, upperCaseHandler, lp, m, ondari.WithObserver(framing.ObserverFunc(serverLog.observe)))
-	c, err := ondari.NewClient(clientEnd, lp, m, ondari.WithObserver(framing.ObserverFunc(clientLog.observe)))
+	serve(t, serverEnd, upperCaseHandler, protocol, ondari.WithObserver(framing.ObserverFunc(serverLog.observe)))
+	c, err := ondari.NewClient(clientEnd, protocol, ondari.WithObserver(framing.ObserverFunc(clientLog.observe)))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -516,8 +517,8 @@ func (b *safeBuffer) String() string {
 func TestDumpObserver(t *testing.T) {
 	var buf safeBuffer
 	clientEnd, serverEnd := testchan.Pair()
-	serve(t, serverEnd, upperCaseHandler)
-	c, err := ondari.NewClient(clientEnd, ondari.WithObserver(framing.Dump(&buf)))
+	serve(t, serverEnd, upperCaseHandler, raw)
+	c, err := ondari.NewClient(clientEnd, raw, ondari.WithObserver(framing.Dump(&buf)))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -527,12 +528,9 @@ func TestDumpObserver(t *testing.T) {
 	assert.Equal(t, ">> 2 bytes\n00000000  41 62                                             |Ab|\n<< 2 bytes\n00000000  41 42                                             |AB|\n", buf.String())
 }
 
-func TestOptionsBundleSeveralPieces(t *testing.T) {
+func TestProtocolCombinesFramingAndMux(t *testing.T) {
 	var log frameLog
-	protocol := ondari.Options(
-		ondari.WithFraming(framing.Enclosed(framing.Byte('['), framing.Byte(']'))),
-		ondari.WithMux(mux.TagPrefix(1)),
-	)
+	protocol := ondari.NewProtocol(framing.Enclosed(framing.Byte('['), framing.Byte(']')), mux.TagPrefix(1))
 	clientEnd, serverEnd := testchan.Pair()
 	serve(t, serverEnd, upperCaseHandler, protocol)
 	c, err := ondari.NewClient(clientEnd, protocol, ondari.WithObserver(framing.ObserverFunc(log.observe)))
@@ -546,27 +544,8 @@ func TestOptionsBundleSeveralPieces(t *testing.T) {
 	assert.Equal(t, []string{"out 016162", "in 014142"}, log.all())
 }
 
-func TestLaterOptionsOverrideEarlierOnes(t *testing.T) {
-	var log frameLog
-	base := ondari.Options(ondari.WithFraming(framing.Terminated(framing.Byte('\n'))), ondari.WithMux(mux.TagPrefix(4)))
-	protocol := ondari.Options(base, ondari.WithMux(mux.Sequential()))
-	clientEnd, serverEnd := testchan.Pair()
-	serve(t, serverEnd, upperCaseHandler, protocol)
-	c, err := ondari.NewClient(clientEnd, protocol, ondari.WithObserver(framing.ObserverFunc(log.observe)))
-	require.NoError(t, err)
-	defer c.Close()
-
-	_, err = c.Send(context.Background(), []byte("x"))
-	require.NoError(t, err)
-
-	assert.Equal(t, []string{"out 78", "in 58"}, log.all())
-}
-
 func TestBuiltInEnclosedFramingRejectsIDsContainingTheEndDelimiter(t *testing.T) {
-	c := pair(t, upperCaseHandler, ondari.Options(
-		ondari.WithFraming(framing.Enclosed(framing.Byte('<'), framing.Byte('>'))),
-		ondari.WithMux(mux.TagPrefix(4)),
-	))
+	c := pair(t, upperCaseHandler, ondari.NewProtocol(framing.Enclosed(framing.Byte('<'), framing.Byte('>')), mux.TagPrefix(4)))
 
 	for i := 1; i <= 61; i++ {
 		_, err := c.Send(context.Background(), []byte("ok"))
@@ -583,10 +562,7 @@ func TestBuiltInEnclosedFramingRejectsIDsContainingTheEndDelimiter(t *testing.T)
 
 func TestCorrelationIDOutsideTheDelimiters(t *testing.T) {
 	var log frameLog
-	protocol := ondari.Options(
-		ondari.WithFraming(framing.Prefixed(4, framing.Enclosed(framing.Byte('<'), framing.Byte('>')))),
-		ondari.WithMux(mux.TagPrefix(4)),
-	)
+	protocol := ondari.NewProtocol(framing.Prefixed(4, framing.Enclosed(framing.Byte('<'), framing.Byte('>'))), mux.TagPrefix(4))
 	clientEnd, serverEnd := testchan.Pair()
 	serve(t, serverEnd, upperCaseHandler, protocol)
 	c, err := ondari.NewClient(clientEnd, protocol, ondari.WithObserver(framing.ObserverFunc(log.observe)))

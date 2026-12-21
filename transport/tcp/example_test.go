@@ -36,7 +36,7 @@ func ExampleDial() {
 
 func ExampleDial_reconnect() {
 	client, err := tcp.Dial(context.Background(), "server.example:1500",
-		ondari.ClientOptions(protocol, ondari.WithReconnect(ondari.ExponentialBackoff(100*time.Millisecond, 10*time.Second))),
+		protocol, ondari.WithReconnect(ondari.ExponentialBackoff(100*time.Millisecond, 10*time.Second)),
 		tcp.WithTimeout(5*time.Second),
 	)
 	if err != nil {

@@ -16,10 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-	ondari.WithMux(mux.TagPrefix(4)),
-)
+var protocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 
 func upperCaseHandler(_ context.Context, request []byte) ([]byte, error) {
 	return []byte(strings.ToUpper(string(request))), nil

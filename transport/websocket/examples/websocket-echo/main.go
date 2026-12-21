@@ -28,10 +28,7 @@ import (
 	"github.com/mniak/ondari/transport/websocket"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-	ondari.WithMux(mux.TagPrefix(4)),
-)
+var protocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 
 var upperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return bytes.ToUpper(request), nil

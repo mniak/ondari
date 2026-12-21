@@ -62,10 +62,7 @@ func (r *Receipt) UnmarshalBinary(b []byte) error {
 	return nil
 }
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-	ondari.WithMux(mux.TagPrefix(2)),
-)
+var protocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(2))
 
 func authorizeTransfer(_ context.Context, t *Transfer) (*Receipt, error) {
 	if t.Cents > 100_00 {

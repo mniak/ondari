@@ -126,15 +126,11 @@ func (c *Command) Open(ctx context.Context) (io.ReadWriteCloser, error) {
 
 // Dial starts command and returns a client that speaks protocol over its
 // stdin and stdout. It is ondari.Connect with command as the opener.
-func Dial(ctx context.Context, command *Command, protocol ondari.ClientOption) (*ondari.Client, error) {
+func Dial(ctx context.Context, command *Command, protocol ondari.Protocol, opts ...ondari.ClientOption) (*ondari.Client, error) {
 	if command == nil {
 		return nil, errors.New("stdio: nil command")
 	}
-	var opts []ondari.ClientOption
-	if protocol != nil {
-		opts = append(opts, protocol)
-	}
-	return ondari.Connect(ctx, command, opts...)
+	return ondari.Connect(ctx, command, protocol, opts...)
 }
 
 type streams struct {
@@ -158,10 +154,6 @@ func Stdio() io.ReadWriteCloser {
 // Serve serves handler, speaking protocol, on the standard input and output
 // of this process until ctx ends or stdin is closed. It is ondari.ServeConn
 // with [Stdio]. Nothing else may write to stdout while it runs.
-func Serve(ctx context.Context, handler ondari.Handler, protocol ondari.ServeOption) error {
-	var opts []ondari.ServeOption
-	if protocol != nil {
-		opts = append(opts, protocol)
-	}
-	return ondari.ServeConn(ctx, Stdio(), handler, opts...)
+func Serve(ctx context.Context, handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) error {
+	return ondari.ServeConn(ctx, Stdio(), handler, protocol, opts...)
 }

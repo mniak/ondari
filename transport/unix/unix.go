@@ -27,8 +27,12 @@ import (
 // [WithTimeout] says otherwise.
 const DefaultTimeout = 10 * time.Second
 
-// Option configures [Dial] and [Dialer].
-type Option func(*dialConfig)
+// Option configures [Dial] and [Dialer]. It is an ondari.ClientOption, so it
+// is given to Dial among the options of the client.
+type Option struct {
+	ondari.ClientExtension
+	apply func(*dialConfig)
+}
 
 type dialConfig struct {
 	timeout time.Duration
@@ -37,7 +41,7 @@ type dialConfig struct {
 // WithTimeout sets how long each dial may take to connect. It defaults to
 // [DefaultTimeout]. Zero or a negative duration leaves only the context.
 func WithTimeout(d time.Duration) Option {
-	return func(c *dialConfig) { c.timeout = d }
+	return Option{apply: func(c *dialConfig) { c.timeout = d }}
 }
 
 // Dialer opens connections to the socket at Path. It implements
@@ -57,7 +61,7 @@ func NewDialer(path string, opts ...Option) *Dialer {
 func (d *Dialer) Dial(ctx context.Context) (io.ReadWriteCloser, error) {
 	cfg := dialConfig{timeout: DefaultTimeout}
 	for _, opt := range d.Options {
-		opt(&cfg)
+		opt.apply(&cfg)
 	}
 	if cfg.timeout > 0 {
 		var cancel context.CancelFunc
@@ -77,15 +81,13 @@ func (d *Dialer) Open(ctx context.Context) (io.ReadWriteCloser, error) {
 }
 
 // Dial connects to the socket at path and returns a client that speaks
-// protocol over the connection. It is ondari.Connect with a [Dialer], so
-// ondari.WithReconnect in protocol makes the client dial again when the
-// connection breaks.
-func Dial(ctx context.Context, path string, protocol ondari.ClientOption, opts ...Option) (*ondari.Client, error) {
-	var clientOpts []ondari.ClientOption
-	if protocol != nil {
-		clientOpts = append(clientOpts, protocol)
-	}
-	return ondari.Connect(ctx, NewDialer(path, opts...), clientOpts...)
+// protocol over the connection. opts mixes the options of the client with
+// the [Option] values of this package. It is ondari.Connect with a [Dialer],
+// so ondari.WithReconnect makes the client dial again when the connection
+// breaks.
+func Dial(ctx context.Context, path string, protocol ondari.Protocol, opts ...ondari.ClientOption) (*ondari.Client, error) {
+	dialOpts, clientOpts := ondari.SplitClientOptions[Option](opts)
+	return ondari.Connect(ctx, NewDialer(path, dialOpts...), protocol, clientOpts...)
 }
 
 // Listener accepts connections on a Unix domain socket. It satisfies the
@@ -129,14 +131,10 @@ func (l *Listener) Addr() net.Addr {
 // Serve listens on the socket at path and serves every connection with
 // handler, speaking protocol, until ctx ends. It is [Listen] followed by
 // ondari.Serve.
-func Serve(ctx context.Context, path string, handler ondari.Handler, protocol ondari.ServeOption) error {
+func Serve(ctx context.Context, path string, handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) error {
 	ln, err := Listen(ctx, path)
 	if err != nil {
 		return err
 	}
-	var serveOpts []ondari.ServeOption
-	if protocol != nil {
-		serveOpts = append(serveOpts, protocol)
-	}
-	return ondari.Serve(ctx, ln, handler, serveOpts...)
+	return ondari.Serve(ctx, ln, handler, protocol, opts...)
 }

@@ -50,8 +50,8 @@ func TestMiddlewareOnBothSides(t *testing.T) {
 	var clientCalls, serverCalls []string
 	var mu sync.Mutex
 	clientEnd, serverEnd := channel.Pipe()
-	serve(t, serverEnd, upperCaseHandler, ondari.WithMiddleware(tag("s", &serverCalls, &mu)))
-	c, err := ondari.NewClient(clientEnd, ondari.WithMiddleware(tag("c", &clientCalls, &mu)))
+	serve(t, serverEnd, upperCaseHandler, raw, ondari.WithMiddleware(tag("s", &serverCalls, &mu)))
+	c, err := ondari.NewClient(clientEnd, raw, ondari.WithMiddleware(tag("c", &clientCalls, &mu)))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -75,13 +75,14 @@ func TestServerMiddlewareSeesErrorsBeforeTheErrorResponder(t *testing.T) {
 			return response, err
 		})
 	}
+	protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential())
 	clientEnd, serverEnd := channel.Pipe()
 	serve(t, serverEnd, ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { return nil, errors.New("nope") }),
-		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
+		protocol,
 		ondari.WithMiddleware(ondari.MiddlewareFunc(spy)),
 		ondari.WithErrorResponder(ondari.ErrorResponderFunc(func(_ context.Context, _ []byte, err error) []byte { return []byte("ERR " + err.Error()) })),
 	)
-	client, err := ondari.NewClient(clientEnd, ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
+	client, err := ondari.NewClient(clientEnd, protocol)
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -98,13 +99,14 @@ func TestPanickingMiddlewareIsRecovered(t *testing.T) {
 	boom := func(ondari.Handler) ondari.Handler {
 		return ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { panic("boom") })
 	}
+	protocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential())
 	clientEnd, serverEnd := channel.Pipe()
 	serve(t, serverEnd, upperCaseHandler,
-		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
+		protocol,
 		ondari.WithMiddleware(ondari.MiddlewareFunc(boom)),
 		ondari.WithErrorResponder(ondari.ErrorResponderFunc(func(_ context.Context, _ []byte, err error) []byte { return []byte(err.Error()) })),
 	)
-	client, err := ondari.NewClient(clientEnd, ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
+	client, err := ondari.NewClient(clientEnd, protocol)
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -157,14 +159,8 @@ func TestLogMiddleware(t *testing.T) {
 }
 
 func TestForwardBetweenDifferentProtocols(t *testing.T) {
-	upstreamProtocol := ondari.Options(
-		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.TagPrefix(4)),
-	)
-	frontProtocol := ondari.Options(
-		ondari.WithFraming(framing.Terminated(framing.Byte('\n'))),
-		ondari.WithMux(mux.Sequential()),
-	)
+	upstreamProtocol := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
+	frontProtocol := ondari.NewProtocol(framing.Terminated(framing.Byte('\n')), mux.Sequential())
 
 	upstreamLn := channel.Listen()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -241,19 +237,3 @@ func (f senderFunc) Send(ctx context.Context, request []byte) ([]byte, error) { 
 
 var _ ondari.Sender = (*ondari.Client)(nil)
 var _ ondari.Opener = (*channel.Listener)(nil)
-
-func TestClientAndServeOptionsGroupOptions(t *testing.T) {
-	var clientCalls, serverCalls []string
-	var mu sync.Mutex
-	protocol := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
-	clientEnd, serverEnd := channel.Pipe()
-	serve(t, serverEnd, upperCaseHandler, ondari.ServeOptions(protocol, ondari.WithMiddleware(tag("s", &serverCalls, &mu))))
-	c, err := ondari.NewClient(clientEnd, ondari.ClientOptions(protocol, ondari.WithMiddleware(tag("c", &clientCalls, &mu))))
-	require.NoError(t, err)
-	defer c.Close()
-
-	got, err := c.Send(context.Background(), []byte("x"))
-
-	require.NoError(t, err)
-	assert.Equal(t, "XCSsc", string(got))
-}

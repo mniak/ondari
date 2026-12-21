@@ -18,12 +18,11 @@ import (
 
 	"github.com/mniak/ondari"
 	"github.com/mniak/ondari/framing"
+	"github.com/mniak/ondari/mux"
 	"github.com/mniak/ondari/transport/unix"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-)
+var protocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential())
 
 var whoAmIHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return fmt.Appendf(nil, "pid %d got %q", os.Getpid(), request), nil

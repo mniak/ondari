@@ -31,8 +31,14 @@ import (
 // [WithReadLimit] says otherwise.
 const DefaultReadLimit = 1 << 20
 
-// Option configures [Dial], [Dialer] and [Handler].
-type Option func(*config)
+// Option configures [Dial], [Dialer], [Handler] and [Serve]. It is both an
+// ondari.ClientOption and an ondari.ServeOption, so it is given to Dial and
+// Serve among the options of the client or server.
+type Option struct {
+	ondari.ClientExtension
+	ondari.ServeExtension
+	apply func(*config)
+}
 
 type config struct {
 	header       http.Header
@@ -46,14 +52,14 @@ type config struct {
 func newConfig(opts []Option) config {
 	c := config{readLimit: DefaultReadLimit}
 	for _, opt := range opts {
-		opt(&c)
+		opt.apply(&c)
 	}
 	return c
 }
 
 // WithHeader adds HTTP headers to the handshake request of the client.
 func WithHeader(h http.Header) Option {
-	return func(c *config) {
+	return Option{apply: func(c *config) {
 		if c.header == nil {
 			c.header = http.Header{}
 		}
@@ -62,37 +68,37 @@ func WithHeader(h http.Header) Option {
 				c.header.Add(k, v)
 			}
 		}
-	}
+	}}
 }
 
 // WithSubprotocols sets the WebSocket subprotocols offered by the client or
 // accepted by the server.
 func WithSubprotocols(names ...string) Option {
-	return func(c *config) { c.subprotocols = append(c.subprotocols, names...) }
+	return Option{apply: func(c *config) { c.subprotocols = append(c.subprotocols, names...) }}
 }
 
 // WithReadLimit sets the largest message accepted, in bytes. A negative
 // value removes the limit.
 func WithReadLimit(n int64) Option {
-	return func(c *config) { c.readLimit = n }
+	return Option{apply: func(c *config) { c.readLimit = n }}
 }
 
 // WithHTTPClient sets the HTTP client used by the handshake of the client,
 // for custom TLS or proxies.
 func WithHTTPClient(client *http.Client) Option {
-	return func(c *config) { c.httpClient = client }
+	return Option{apply: func(c *config) { c.httpClient = client }}
 }
 
 // WithOriginPatterns lets the server accept handshakes from these origins,
 // in addition to the host of the request itself.
 func WithOriginPatterns(patterns ...string) Option {
-	return func(c *config) { c.origins = append(c.origins, patterns...) }
+	return Option{apply: func(c *config) { c.origins = append(c.origins, patterns...) }}
 }
 
 // WithErrorHandler makes [Handler] report the errors of failed handshakes
 // and of connections that ended with an error other than a normal close.
 func WithErrorHandler(fn func(error)) Option {
-	return func(c *config) { c.onError = fn }
+	return Option{apply: func(c *config) { c.onError = fn }}
 }
 
 func netConn(conn *websocket.Conn, readLimit int64) net.Conn {
@@ -133,23 +139,18 @@ func (d *Dialer) Open(ctx context.Context) (io.ReadWriteCloser, error) {
 
 // Dial connects to url and returns a client that speaks protocol over the
 // connection. It is ondari.Connect with a [Dialer].
-func Dial(ctx context.Context, url string, protocol ondari.ClientOption, opts ...Option) (*ondari.Client, error) {
-	var clientOpts []ondari.ClientOption
-	if protocol != nil {
-		clientOpts = append(clientOpts, protocol)
-	}
-	return ondari.Connect(ctx, NewDialer(url, opts...), clientOpts...)
+func Dial(ctx context.Context, url string, protocol ondari.Protocol, opts ...ondari.ClientOption) (*ondari.Client, error) {
+	wsOpts, clientOpts := ondari.SplitClientOptions[Option](opts)
+	return ondari.Connect(ctx, NewDialer(url, wsOpts...), protocol, clientOpts...)
 }
 
 // Handler returns an http.Handler that upgrades each request to a WebSocket
-// and serves handler on it, speaking protocol, with ondari.ServeConn. The
+// and serves handler on it, speaking protocol, with ondari.ServeConn. opts mixes
+// the options of the server with the [Option] values of this package. The
 // connection lasts until the client closes it or the request context ends.
-func Handler(handler ondari.Handler, protocol ondari.ServeOption, opts ...Option) http.Handler {
-	cfg := newConfig(opts)
-	var serveOpts []ondari.ServeOption
-	if protocol != nil {
-		serveOpts = append(serveOpts, protocol)
-	}
+func Handler(handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) http.Handler {
+	wsOpts, serveOpts := ondari.SplitServeOptions[Option](opts)
+	cfg := newConfig(wsOpts)
 	report := func(err error) {
 		if cfg.onError != nil && err != nil {
 			cfg.onError(err)
@@ -164,7 +165,7 @@ func Handler(handler ondari.Handler, protocol ondari.ServeOption, opts ...Option
 			report(err)
 			return
 		}
-		err = ondari.ServeConn(r.Context(), netConn(conn, cfg.readLimit), handler, serveOpts...)
+		err = ondari.ServeConn(r.Context(), netConn(conn, cfg.readLimit), handler, protocol, serveOpts...)
 		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, context.Canceled) &&
 			websocket.CloseStatus(err) != websocket.StatusNormalClosure {
 			report(err)
@@ -175,7 +176,7 @@ func Handler(handler ondari.Handler, protocol ondari.ServeOption, opts ...Option
 // Serve listens on address and serves handler, speaking protocol, on every
 // WebSocket connection, whatever the path, until ctx ends. Ending ctx closes
 // the listener and every connection.
-func Serve(ctx context.Context, address string, handler ondari.Handler, protocol ondari.ServeOption, opts ...Option) error {
+func Serve(ctx context.Context, address string, handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) error {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", address)
 	if err != nil {
@@ -186,7 +187,7 @@ func Serve(ctx context.Context, address string, handler ondari.Handler, protocol
 
 // ServeListener is [Serve] on a listener that is already open. It closes
 // ln before returning.
-func ServeListener(ctx context.Context, ln net.Listener, handler ondari.Handler, protocol ondari.ServeOption, opts ...Option) error {
+func ServeListener(ctx context.Context, ln net.Listener, handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) error {
 	srv := &http.Server{
 		Handler:           Handler(handler, protocol, opts...),
 		BaseContext:       func(net.Listener) context.Context { return ctx },

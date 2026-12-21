@@ -20,10 +20,7 @@ import (
 	"github.com/mniak/ondari/mux"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-	ondari.WithMux(mux.TagPrefix(4)),
-)
+var protocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 
 var slowReplyHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	time.Sleep(time.Duration(rand.IntN(50)) * time.Millisecond)

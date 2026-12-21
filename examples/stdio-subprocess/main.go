@@ -16,12 +16,11 @@ import (
 
 	"github.com/mniak/ondari"
 	"github.com/mniak/ondari/framing"
+	"github.com/mniak/ondari/mux"
 	"github.com/mniak/ondari/transport/stdio"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-)
+var protocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential())
 
 func main() {
 	worker := flag.Bool("worker", false, "serve on stdin and stdout")

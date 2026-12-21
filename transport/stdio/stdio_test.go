@@ -8,12 +8,13 @@ import (
 
 	"github.com/mniak/ondari"
 	"github.com/mniak/ondari/framing"
+	"github.com/mniak/ondari/mux"
 	"github.com/mniak/ondari/transport/stdio"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-var protocol = ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
+var protocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.Sequential())
 
 func upperCaseHandler(_ context.Context, request []byte) ([]byte, error) {
 	return []byte(strings.ToUpper(string(request))), nil

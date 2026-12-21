@@ -23,13 +23,8 @@ import (
 )
 
 var (
-	frontProtocol = ondari.Options(
-		ondari.WithFraming(framing.Terminated(framing.Byte('\n'))),
-	)
-	backendProtocol = ondari.Options(
-		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.TagPrefix(4)),
-	)
+	frontProtocol   = ondari.NewProtocol(framing.Terminated(framing.Byte('\n')), mux.Sequential())
+	backendProtocol = ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 )
 
 var backendUpperCaseHandler = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
@@ -59,7 +54,7 @@ func run() error {
 	}
 	go ondari.Serve(ctx, backend, backendUpperCaseHandler, backendProtocol)
 
-	upstream, err := unix.Dial(ctx, socket, ondari.ClientOptions(backendProtocol, ondari.WithReconnect(nil)))
+	upstream, err := unix.Dial(ctx, socket, backendProtocol, ondari.WithReconnect(nil))
 	if err != nil {
 		return err
 	}

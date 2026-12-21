@@ -44,18 +44,18 @@ func (h *recordingHandler) all() []string {
 
 func exerciseEverythingThatLogs(t *testing.T, opts ...ondari.Option) {
 	t.Helper()
-	tagged := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
+	tagged := ondari.NewProtocol(framing.LengthPrefix(framing.Uint16BE), mux.TagPrefix(4))
 
 	serveWith := func(handler ondari.Handler) (*ondari.Client, io.ReadWriteCloser) {
 		clientEnd, serverEnd := testchan.Pair()
-		serveOpts := []ondari.ServeOption{tagged}
-		clientOpts := []ondari.ClientOption{tagged, ondari.WithRequestTimeout(time.Second)}
+		serveOpts := []ondari.ServeOption{}
+		clientOpts := []ondari.ClientOption{ondari.WithRequestTimeout(time.Second)}
 		for _, o := range opts {
 			serveOpts = append(serveOpts, o)
 			clientOpts = append(clientOpts, o)
 		}
-		serve(t, serverEnd, handler, serveOpts...)
-		c, err := ondari.NewClient(clientEnd, clientOpts...)
+		serve(t, serverEnd, handler, tagged, serveOpts...)
+		c, err := ondari.NewClient(clientEnd, tagged, clientOpts...)
 		require.NoError(t, err)
 		t.Cleanup(func() { c.Close() })
 		return c, clientEnd
@@ -68,18 +68,18 @@ func exerciseEverythingThatLogs(t *testing.T, opts ...ondari.Option) {
 	_, _ = c.Send(context.Background(), []byte("x"))
 
 	clientEnd, serverEnd := testchan.Pair()
-	serveOpts := []ondari.ServeOption{tagged}
-	clientOpts := []ondari.ClientOption{tagged}
+	serveOpts := []ondari.ServeOption{}
+	clientOpts := []ondari.ClientOption{}
 	for _, o := range opts {
 		serveOpts = append(serveOpts, o)
 		clientOpts = append(clientOpts, o)
 	}
-	serve(t, serverEnd, upperCaseHandler, serveOpts...)
-	raw := framing.LengthPrefix(framing.Uint16BE).NewFramer(clientEnd)
-	require.NoError(t, raw.WriteFrame([]byte{1}))
+	serve(t, serverEnd, upperCaseHandler, tagged, serveOpts...)
+	framer := framing.LengthPrefix(framing.Uint16BE).NewFramer(clientEnd)
+	require.NoError(t, framer.WriteFrame([]byte{1}))
 
 	peerEnd, ourEnd := testchan.Pair()
-	ours, err := ondari.NewClient(ourEnd, clientOpts...)
+	ours, err := ondari.NewClient(ourEnd, tagged, clientOpts...)
 	require.NoError(t, err)
 	t.Cleanup(func() { ours.Close() })
 	peer := framing.LengthPrefix(framing.Uint16BE).NewFramer(peerEnd)
@@ -92,7 +92,7 @@ func exerciseEverythingThatLogs(t *testing.T, opts ...ondari.Option) {
 	for _, o := range opts {
 		acceptOpts = append(acceptOpts, o)
 	}
-	startServe(t, acceptor, upperCaseHandler, acceptOpts...)
+	startServe(t, acceptor, upperCaseHandler, raw, acceptOpts...)
 
 	time.Sleep(100 * time.Millisecond)
 }
@@ -139,8 +139,8 @@ func TestTwoInstancesNeverShareALogger(t *testing.T) {
 
 	for _, h := range []*recordingHandler{first, second} {
 		clientEnd, serverEnd := testchan.Pair()
-		serve(t, serverEnd, ondari.HandlerFunc(failing), ondari.WithLogger(slog.New(h)))
-		c, err := ondari.NewClient(clientEnd, ondari.WithRequestTimeout(time.Second))
+		serve(t, serverEnd, ondari.HandlerFunc(failing), raw, ondari.WithLogger(slog.New(h)))
+		c, err := ondari.NewClient(clientEnd, raw, ondari.WithRequestTimeout(time.Second))
 		require.NoError(t, err)
 		defer c.Close()
 		if h == first {

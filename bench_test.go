@@ -15,7 +15,7 @@ func echoHandler(_ context.Context, request []byte) ([]byte, error) {
 	return request, nil
 }
 
-func benchmarkClient(b *testing.B, protocol ondari.Option) {
+func benchmarkClient(b *testing.B, protocol ondari.Protocol) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	clientEnd, serverEnd := testchan.Pair()
@@ -48,16 +48,16 @@ func benchmarkClient(b *testing.B, protocol ondari.Option) {
 	})
 }
 
-var lengthPrefixed = ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE))
+var lengthPrefixed = framing.LengthPrefix(framing.Uint16BE)
 
 func BenchmarkSequential(b *testing.B) {
-	benchmarkClient(b, ondari.Options(lengthPrefixed, ondari.WithMux(mux.Sequential())))
+	benchmarkClient(b, ondari.NewProtocol(lengthPrefixed, mux.Sequential()))
 }
 
 func BenchmarkPipelined(b *testing.B) {
-	benchmarkClient(b, ondari.Options(lengthPrefixed, ondari.WithMux(mux.Pipelined(0))))
+	benchmarkClient(b, ondari.NewProtocol(lengthPrefixed, mux.Pipelined(0)))
 }
 
 func BenchmarkIDPrefix(b *testing.B) {
-	benchmarkClient(b, ondari.Options(lengthPrefixed, ondari.WithMux(mux.TagPrefix(4))))
+	benchmarkClient(b, ondari.NewProtocol(lengthPrefixed, mux.TagPrefix(4)))
 }

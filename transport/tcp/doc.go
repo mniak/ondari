@@ -11,10 +11,15 @@
 //		tcp.CertificateFiles("server.pem", "server.key"),
 //	)
 //
-// protocol is an ondari option, usually built with ondari.Options, and holds
-// everything about the protocol. Options for one side only are joined to it
-// with ondari.ClientOptions, such as ondari.WithReconnect, or with
-// ondari.ServeOptions. The other options configure TCP and TLS.
+// protocol is an ondari.Protocol, the same on both sides. The options that
+// follow it mix the options of the client or server, such as
+// ondari.WithReconnect, with the options of this package, which configure
+// TCP and TLS:
+//
+//	client, err := tcp.Dial(ctx, "server.example:1500", protocol,
+//		ondari.WithReconnect(nil),
+//		tcp.WithTLS(tcp.TrustFiles("ca.pem")),
+//	)
 //
 // The pieces are also available on their own: [NewDialer] returns a [Dialer]
 // that implements ondari.Opener and opens plain connections, and [Listen]

@@ -75,7 +75,7 @@ func serveSingle(t *testing.T, d *device, opts ...ondari.ServeOption) <-chan err
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- ondari.Serve(ctx, ondari.Single(d), upperCaseHandler, opts...) }()
+	go func() { done <- ondari.Serve(ctx, ondari.Single(d), upperCaseHandler, raw, opts...) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -91,7 +91,7 @@ func nextPeer(t *testing.T, d *device) *ondari.Client {
 	t.Helper()
 	select {
 	case peer := <-d.peers:
-		c, err := ondari.NewClient(peer)
+		c, err := ondari.NewClient(peer, raw)
 		require.NoError(t, err)
 		t.Cleanup(func() { c.Close() })
 		return c
@@ -198,7 +198,7 @@ func TestServeStopsWithSingle(t *testing.T) {
 	d := newDevice()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- ondari.Serve(ctx, ondari.Single(d), upperCaseHandler) }()
+	go func() { done <- ondari.Serve(ctx, ondari.Single(d), upperCaseHandler, raw) }()
 	nextPeer(t, d)
 
 	cancel()
@@ -220,14 +220,14 @@ func TestWithMaxChannels(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = ondari.Serve(ctx, ln, upperCaseHandler, ondari.WithMaxChannels(1))
+		_ = ondari.Serve(ctx, ln, upperCaseHandler, raw, ondari.WithMaxChannels(1))
 	}()
 	defer func() {
 		cancel()
 		<-done
 	}()
 
-	first, err := ondari.Connect(ctx, ln)
+	first, err := ondari.Connect(ctx, ln, raw)
 	require.NoError(t, err)
 
 	dialCtx, dialCancel := context.WithTimeout(ctx, 100*time.Millisecond)
@@ -236,7 +236,7 @@ func TestWithMaxChannels(t *testing.T) {
 	assert.ErrorIs(t, err, context.DeadlineExceeded, "a second channel must wait")
 
 	require.NoError(t, first.Close())
-	second, err := ondari.Connect(ctx, ln)
+	second, err := ondari.Connect(ctx, ln, raw)
 	require.NoError(t, err)
 	defer second.Close()
 	got, err := second.Send(ctx, []byte("x"))

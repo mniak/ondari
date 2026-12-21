@@ -21,12 +21,11 @@ import (
 	"github.com/mniak/ondari"
 	"github.com/mniak/ondari/codec"
 	"github.com/mniak/ondari/framing"
+	"github.com/mniak/ondari/mux"
 	"github.com/mniak/ondari/transport/tcp"
 )
 
-var protocol = ondari.Options(
-	ondari.WithFraming(framing.Terminated(framing.String("\r\n"))),
-)
+var protocol = ondari.NewProtocol(framing.Terminated(framing.String("\r\n")), mux.Sequential())
 
 var textCommandHandler = codec.Handler(codec.String(), codec.String(), func(_ context.Context, command string) (string, error) {
 	verb, arg, _ := strings.Cut(command, " ")
