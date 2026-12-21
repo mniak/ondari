@@ -83,14 +83,14 @@ func ExamplePipelined() {
 	// Output: [ALPHA BETA GAMMA]
 }
 
-func ExampleIDPrefix() {
+func ExampleTagPrefix() {
 	handler := func(_ context.Context, request []byte) ([]byte, error) {
 		if string(request) == "slow" {
 			time.Sleep(50 * time.Millisecond)
 		}
 		return bytes.ToUpper(request), nil
 	}
-	requester, stop := connect(mux.IDPrefix(4), mux.HandlerFunc(handler))
+	requester, stop := connect(mux.TagPrefix(4), mux.HandlerFunc(handler))
 	defer stop()
 
 	order := make(chan string, 2)
@@ -119,7 +119,7 @@ func ExampleIDPrefix() {
 }
 
 func ExampleTagged() {
-	strategy := mux.Tagged(mux.Prefix(2), mux.Quarantine(mux.SequentialIDs(2), time.Minute))
+	strategy := mux.Tagged(mux.Prefix(2), mux.Quarantine(mux.SequentialTags(2), time.Minute))
 	requester, stop := connect(strategy, echoUpper)
 	defer stop()
 
@@ -134,8 +134,8 @@ func ExamplePrefix() {
 	frame, _ := tagger.Wrap("\x00\x07", []byte("hello"))
 	fmt.Printf("% x\n", frame)
 
-	id, payload, _ := tagger.Unwrap(frame)
-	fmt.Printf("% x %s\n", id, payload)
+	tag, payload, _ := tagger.Unwrap(frame)
+	fmt.Printf("% x %s\n", tag, payload)
 
 	_, _, err := tagger.Unwrap([]byte{1})
 	fmt.Println(errors.Is(err, mux.ErrShortFrame))
@@ -145,15 +145,15 @@ func ExamplePrefix() {
 	// true
 }
 
-func ExampleSequentialIDs() {
-	ids := mux.SequentialIDs(1).NewIDs()
+func ExampleSequentialTags() {
+	pool := mux.SequentialTags(1).NewPool()
 
-	first, _ := ids.Acquire()
-	second, _ := ids.Acquire()
+	first, _ := pool.Acquire()
+	second, _ := pool.Acquire()
 	fmt.Printf("%x %x\n", first, second)
 
-	ids.Release(first)
-	ids.Abandon(second)
+	pool.Release(first)
+	pool.Abandon(second)
 	// Output: 01 02
 }
 
@@ -171,7 +171,7 @@ func ExampleNotSent() {
 }
 
 func ExampleRequester_Close() {
-	requester, stop := connect(mux.IDPrefix(4), echoUpper)
+	requester, stop := connect(mux.TagPrefix(4), echoUpper)
 	defer stop()
 
 	requester.Close()

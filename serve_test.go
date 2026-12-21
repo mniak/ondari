@@ -90,7 +90,7 @@ func startServe(t *testing.T, acceptor ondari.Acceptor, handler ondari.Handler, 
 
 func TestServeHandlesManyChannelsAtOnce(t *testing.T) {
 	acceptor := newMemAcceptor()
-	opts := []ondari.Option{ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.IDPrefix(4))}
+	opts := []ondari.Option{ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4))}
 	startServe(t, acceptor, upper, opts[0], opts[1])
 
 	var wg sync.WaitGroup
@@ -169,9 +169,9 @@ func TestServeWaitsForHandlersThatObserveCancellation(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		finished.Store(true)
 		return nil, ctx.Err()
-	}), ondari.WithMux(mux.IDPrefix(4)))
+	}), ondari.WithMux(mux.TagPrefix(4)))
 
-	c, err := ondari.NewClient(acceptor.connect(t), ondari.WithMux(mux.IDPrefix(4)))
+	c, err := ondari.NewClient(acceptor.connect(t), ondari.WithMux(mux.TagPrefix(4)))
 	require.NoError(t, err)
 	defer c.Close()
 	go c.Do(context.Background(), []byte("hang"))
@@ -225,7 +225,7 @@ func TestServeRejectsInvalidSetups(t *testing.T) {
 			return ondari.Serve(context.Background(), a, upper, ondari.WithFraming(nil))
 		},
 		"invalid mux": func(a ondari.Acceptor) error {
-			return ondari.Serve(context.Background(), a, upper, ondari.WithMux(mux.IDPrefix(0)))
+			return ondari.Serve(context.Background(), a, upper, ondari.WithMux(mux.TagPrefix(0)))
 		},
 	}
 	for name, run := range tests {

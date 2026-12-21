@@ -30,7 +30,7 @@ func BufferedReader(r io.Reader) *bufio.Reader {
 
 // Prefixed returns a [Factory] for frames that start with size bytes outside
 // the framing of inner, followed by a frame of inner. This places a value such
-// as a correlation id before the delimiters of inner.
+// as a mux tag before the delimiters of inner.
 //
 // ReadFrame returns the prefix followed by the frame of inner. WriteFrame
 // writes the first size bytes of frame as is and the rest as a frame of

@@ -117,7 +117,7 @@ func TestOutcomeWhenTheFrameIsRejected(t *testing.T) {
 }
 
 func TestOutcomeWhenIDsRunOut(t *testing.T) {
-	f := start(t, mux.Tagged(mux.Prefix(1), mux.IDFactoryFunc(func() mux.IDs { return exhausted{} })), upper)
+	f := start(t, mux.Tagged(mux.Prefix(1), mux.TagPoolFactoryFunc(func() mux.TagPool { return exhausted{} })), upper)
 
 	_, err := f.requester.Do(context.Background(), []byte("x"))
 

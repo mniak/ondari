@@ -63,7 +63,7 @@ func run(protocol ondari.Option, request *message) *message {
 func ExampleOptions_lengthPrefixWithCorrelationID() {
 	protocol := ondari.Options(
 		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.IDPrefix(4)),
+		ondari.WithMux(mux.TagPrefix(4)),
 	)
 
 	response := run(protocol, &message{Command: 0x10, Data: []byte{1, 2, 3}})
@@ -120,7 +120,7 @@ func (e escapeWith) ReadBody(r *framing.BodyReader, d framing.Delimiters) ([]byt
 func ExampleOptions_angleDelimitedWithCorrelationID() {
 	protocol := ondari.Options(
 		ondari.WithFraming(framing.Enclosed(framing.Byte('<'), framing.Byte('>'), framing.WithEscaping(escapeWith(0x1b)))),
-		ondari.WithMux(mux.IDPrefix(4)),
+		ondari.WithMux(mux.TagPrefix(4)),
 	)
 
 	response := run(protocol, &message{Command: 0x30, Data: []byte{'<', 0x1b, '>'}})
@@ -132,7 +132,7 @@ func ExampleOptions_angleDelimitedWithCorrelationID() {
 func ExampleOptions_correlationIDOutsideTheDelimiters() {
 	protocol := ondari.Options(
 		ondari.WithFraming(framing.Prefixed(4, framing.Enclosed(framing.Byte('<'), framing.Byte('>')))),
-		ondari.WithMux(mux.IDPrefix(4)),
+		ondari.WithMux(mux.TagPrefix(4)),
 	)
 
 	response := run(protocol, &message{Command: 0x40, Data: []byte{0xab, 0xcd}})

@@ -24,12 +24,12 @@ func Example() {
 	go ondari.ServeConn(ctx, serverEnd,
 		ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) { return bytes.ToUpper(request), nil }),
 		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.IDPrefix(4)),
+		ondari.WithMux(mux.TagPrefix(4)),
 	)
 
 	client, err := ondari.NewClient(clientEnd,
 		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.IDPrefix(4)),
+		ondari.WithMux(mux.TagPrefix(4)),
 	)
 	if err != nil {
 		panic(err)
@@ -73,7 +73,7 @@ func ExampleServe() {
 
 	protocol := ondari.Options(
 		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.IDPrefix(4)),
+		ondari.WithMux(mux.TagPrefix(4)),
 	)
 
 	listener := channel.Listen()

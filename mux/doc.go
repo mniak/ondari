@@ -25,7 +25,7 @@
 //	client, server := channel.Pipe()
 //	frames := framing.LengthPrefix(framing.Uint16BE)
 //
-//	strategy := mux.IDPrefix(4)
+//	strategy := mux.TagPrefix(4)
 //	responder, _ := strategy.Responder(mux.Link{Conn: server, Framer: frames(server)})
 //	go responder.Serve(ctx, handler)
 //
@@ -46,37 +46,38 @@
 // it received the requests; the built-in responder does so while running
 // handlers concurrently.
 //
-// [Tagged] attaches a correlation id to every message, so responses can
+// [Tagged] attaches a tag to every message, the correlation id that ties a
+// response to its request, so responses can
 // arrive in any order and any number of requests can be in flight. A
-// [Tagger] decides where the id goes in a frame, and an [IDs] allocator,
-// created per requester by an [IDFactory], hands out ids. The peer must copy
-// the id of each request into its response, which the built-in responder
-// does. [IDPrefix] and [IDPrefixRandom] are shortcuts that put an n-byte id
+// [Tagger] decides where the tag goes in a frame, and a [TagPool], created per
+// requester by a [TagPoolFactory], hands out tags. The peer must copy
+// the tag of each request into its response, which the built-in responder
+// does. [TagPrefix] and [TagPrefixRandom] are shortcuts that put an n-byte tag
 // in front of the payload:
 //
-//	mux.IDPrefix(n)       == mux.Tagged(mux.Prefix(n), mux.SequentialIDs(n))
-//	mux.IDPrefixRandom(n) == mux.Tagged(mux.Prefix(n), mux.RandomIDs(n))
+//	mux.TagPrefix(n)       == mux.Tagged(mux.Prefix(n), mux.SequentialTags(n))
+//	mux.TagPrefixRandom(n) == mux.Tagged(mux.Prefix(n), mux.RandomTags(n))
 //
-// The id becomes part of the frame, so the framing must carry arbitrary
+// The tag becomes part of the frame, so the framing must carry arbitrary
 // bytes at the start of a frame. Tagged strategies do not work with
 // [framing.KeepDelimiters], and with [framing.Fixed] the payload must be the
-// frame size minus the id size.
+// frame size minus the tag size.
 //
-// # Correlation ids
+// # Tags
 //
-// An [IDs] allocator follows a simple lifecycle: [IDs.Acquire] hands out an
-// id, then either [IDs.Release] returns it (the response arrived, or the
-// request was never written) or [IDs.Abandon] reports that the caller gave
+// A [TagPool] follows a simple lifecycle: [TagPool.Acquire] hands out a
+// tag, then either [TagPool.Release] returns it (the response arrived, or the
+// request was never written) or [TagPool.Abandon] reports that the caller gave
 // up while a late response may still arrive. If that late response does
-// arrive, [IDs.Release] follows.
+// arrive, [TagPool.Release] follows.
 //
-// [SequentialIDs] counts upwards and wraps around, so an abandoned id is only
-// reached again after a full cycle and can be reused at once. [RandomIDs]
-// draws random ids, and keeps an abandoned id reserved until its late
+// [SequentialTags] counts upwards and wraps around, so an abandoned tag is only
+// reached again after a full cycle and can be reused at once. [RandomTags]
+// draws random tags, and keeps an abandoned tag reserved until its late
 // response arrives, since a random draw could repeat it at any time.
-// [Quarantine] wraps any allocator and keeps abandoned ids out of use for a
-// fixed duration, or until their late response arrives. When no free id is
-// found, [IDs.Acquire] fails with [ErrTooManyInFlight].
+// [Quarantine] wraps any tag pool factory and keeps abandoned tags out of use for a
+// fixed duration, or until their late response arrives. When no free tag is
+// found, [TagPool.Acquire] fails with [ErrTooManyInFlight].
 //
 // # Errors
 //
@@ -85,7 +86,7 @@
 //
 //   - [ErrNotSent]: nothing was written. The requester was closed or broken,
 //     the context ended first, the framing rejected the request
-//     ([framing.ErrRejected]), or no correlation id was free
+//     ([framing.ErrRejected]), or no tag was free
 //     ([ErrTooManyInFlight]). Sending it again is safe.
 //   - [ErrNoResponse]: the request was written, or writing it started, and no
 //     response came, because the context ended or the channel broke. Sending
@@ -120,6 +121,6 @@
 //
 // The responders of [Pipelined] and the tagged strategies call the
 // [Handler] from several goroutines at once, so it must be safe for
-// concurrent use. [Tagger] and [IDs] implementations must be safe for
+// concurrent use. [Tagger] and [TagPool] implementations must be safe for
 // concurrent use as well.
 package mux

@@ -23,7 +23,7 @@ import (
 
 var protocol = ondari.Options(
 	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-	ondari.WithMux(mux.IDPrefix(4)),
+	ondari.WithMux(mux.TagPrefix(4)),
 )
 
 var upper = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {

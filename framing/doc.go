@@ -22,7 +22,7 @@
 //   - [Raw] treats whatever a single read returned as a frame, and writes
 //     payloads unchanged.
 //   - [Prefixed] reads a fixed number of bytes and then a frame of another
-//     framing, so that a value such as a correlation id can travel outside
+//     framing, so that a value such as a mux tag can travel outside
 //     the delimiters.
 //   - [Observe] wraps any factory and reports every frame read or written to
 //     one or more [Observer] functions, such as [Dump].
@@ -56,10 +56,10 @@
 // # Framing and mux
 //
 // The framing is the outermost layer: the mux hands it complete messages,
-// including any correlation id, and receives complete messages back. Ids are
+// including any mux tag, and receives complete messages back. Tags are
 // a mux concern and the framing does not interpret them. When a protocol
-// puts the id before the delimiters, use [Prefixed] with a size that matches
-// the id size of the mux; the two layers do not check each other.
+// puts the tag before the delimiters, use [Prefixed] with a size that matches
+// the tag size of the mux; the two layers do not check each other.
 //
 // Framings that buffer reads must obtain their reader with [BufferedReader],
 // so that compositions such as [Prefixed] share one buffer instead of losing

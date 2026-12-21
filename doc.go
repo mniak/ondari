@@ -24,7 +24,7 @@
 //
 //	protocol := ondari.Options(
 //		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-//		ondari.WithMux(mux.IDPrefix(4)),
+//		ondari.WithMux(mux.TagPrefix(4)),
 //	)
 //
 // Without options, a channel uses [framing.Raw] with a zero buffer size and
@@ -81,7 +81,7 @@
 // the peer:
 //
 //   - [ErrNotSent]: nothing was written. The client was closed or broken, the
-//     context ended first, the framing rejected the request, no correlation id
+//     context ended first, the framing rejected the request, no tag
 //     was free, or no connection could be made. Sending again is safe.
 //   - [ErrNoResponse]: the request was written, or writing it started, and no
 //     response came, because the context ended or the channel broke. The peer

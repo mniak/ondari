@@ -159,7 +159,7 @@ func TestLogMiddleware(t *testing.T) {
 func TestForwardBetweenDifferentProtocols(t *testing.T) {
 	upstreamProtocol := ondari.Options(
 		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMux(mux.IDPrefix(4)),
+		ondari.WithMux(mux.TagPrefix(4)),
 	)
 	frontProtocol := ondari.Options(
 		ondari.WithFraming(framing.Terminated(framing.Byte('\n'))),

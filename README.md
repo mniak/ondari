@@ -19,7 +19,7 @@ without TLS, and the `channel` package offers in-memory channels and tracing.
 ```go
 protocol := ondari.Options(
     ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-    ondari.WithMux(mux.IDPrefix(4)),
+    ondari.WithMux(mux.TagPrefix(4)),
 )
 
 client, err := ondari.NewClient(channel, protocol)
@@ -56,7 +56,7 @@ implementation is just a converted function:
 | `ondari.Backoff` | `Delay(failures int) time.Duration` | `BackoffFunc` |
 | `framing.Factory` | `NewFramer(rw io.ReadWriter) Framer` | `FactoryFunc` |
 | `framing.Observer` | `Observe(dir, frame)` | `ObserverFunc` |
-| `mux.IDFactory` | `NewIDs() IDs` | `IDFactoryFunc` |
+| `mux.TagPoolFactory` | `NewPool() TagPool` | `TagPoolFactoryFunc` |
 | `channel.Tracer` | `Trace(event)` | `TracerFunc` |
 
 ```go
@@ -74,7 +74,7 @@ way back, like an onion:
 
 ```
 application   hello
-mux           00 00 00 01 hello          the mux adds its correlation id
+mux           00 00 00 01 hello          the mux adds its tag
 framing       < 00 00 00 01 hello >      the framing adds the message boundaries
 channel       < 00 00 00 01 hello >
 ```
@@ -84,9 +84,9 @@ where a message ends. Each layer only sees the interfaces of the others, never
 their options, so keeping the layers consistent is up to whoever assembles the
 protocol.
 
-### Correlation id outside the delimiters
+### Tag outside the delimiters
 
-Some protocols put the id before the delimiters:
+Some protocols put the mux tag before the delimiters:
 
 ```
 00 00 00 01 < hello >
@@ -98,12 +98,12 @@ and then delegates to another framing:
 ```go
 ondari.Options(
     ondari.WithFraming(framing.Prefixed(4, framing.Enclosed(framing.Byte('<'), framing.Byte('>')))),
-    ondari.WithMux(mux.IDPrefix(4)),
+    ondari.WithMux(mux.TagPrefix(4)),
 )
 ```
 
 The mux still sees `00 00 00 01 hello` and needs no change. The prefix size must
-match the id size; the pieces do not check each other. As a bonus, an id is never
+match the tag size; the pieces do not check each other. As a bonus, a tag is never
 mistaken for a delimiter, since it is outside them.
 
 ## Framing
@@ -146,34 +146,37 @@ bytes read ahead.
 
 ## Mux
 
+The tagged strategies attach a tag to every message: the correlation id that
+ties a response to its request.
+
 | Piece | In flight | Response matched by | Other side must |
 |-------|-----------|---------------------|-----------------|
 | `Sequential()` | one; callers queue in arrival order | being the only request | nothing |
 | `Pipelined(window)` | up to `window` (0 = unbounded) | order | answer in the order it received |
-| `IDPrefix(n)` | unbounded | an `n`-byte counter prefixed to the payload | return the id |
-| `IDPrefixRandom(n)` | unbounded | a random `n`-byte prefix | return the id |
-| `Tagged(tagger, ids)` | unbounded | any combination of `Tagger` and `IDs` | return the id |
+| `TagPrefix(n)` | unbounded | an `n`-byte counter prefixed to the payload | return the tag |
+| `TagPrefixRandom(n)` | unbounded | a random `n`-byte prefix | return the tag |
+| `Tagged(tagger, pools)` | unbounded | any combination of `Tagger` and `TagPool` | return the tag |
 
 `Tagged` splits two concerns:
 
-- A `Tagger` decides where the id goes in a message (`Wrap` and `Unwrap`).
+- A `Tagger` decides where the tag goes in a message (`Wrap` and `Unwrap`).
   `mux.Prefix(n)` puts it in front.
-- An `IDs` allocator hands out ids and decides when an id can be used again. A
-  factory creates one allocator per channel. Its lifecycle is `Acquire`, then
+- A `TagPool` hands out tags and decides when a tag can be used again. A
+  `TagPoolFactory` creates one pool per channel. Its lifecycle is `Acquire`, then
   either `Release` (answered, or never sent) or `Abandon` (the caller gave up and a
   late response may still arrive; a `Release` follows if it does).
 
-`IDPrefix(n)` is `Tagged(Prefix(n), SequentialIDs(n))` and `IDPrefixRandom(n)` is
-`Tagged(Prefix(n), RandomIDs(n))`. The built-in allocators treat abandoned ids
+`TagPrefix(n)` is `Tagged(Prefix(n), SequentialTags(n))` and `TagPrefixRandom(n)` is
+`Tagged(Prefix(n), RandomTags(n))`. The built-in tag pools treat abandoned tags
 differently:
 
-| Allocator | An abandoned id can be used again |
+| Tag pool factory | An abandoned tag can be used again |
 |-----------|-----------------------------------|
-| `SequentialIDs(n)` | at once; the counter only reaches it again after going all the way around |
-| `RandomIDs(n)` | only after its late response arrives, since a random draw could repeat it at any time |
-| `Quarantine(ids, d)` | after `d`, or earlier when its late response arrives; wraps any allocator |
+| `SequentialTags(n)` | at once; the counter only reaches it again after going all the way around |
+| `RandomTags(n)` | only after its late response arrives, since a random draw could repeat it at any time |
+| `Quarantine(pools, d)` | after `d`, or earlier when its late response arrives; wraps any tag pool factory |
 
-Allocators are called from several goroutines and must be safe for concurrent use.
+Tag pools are called from several goroutines and must be safe for concurrent use.
 
 When a request gives up on its context:
 
@@ -189,19 +192,19 @@ When a request gives up on its context:
 These combinations assemble without error but cannot work. Avoiding them is the
 responsibility of whoever assembles the protocol.
 
-- **`KeepDelimiters` with `IDPrefix`, `IDPrefixRandom` or `Tagged`.** The mux
-  expects the frame to begin with its id, but the frame begins with the start
+- **`KeepDelimiters` with `TagPrefix`, `TagPrefixRandom` or `Tagged`.** The mux
+  expects the frame to begin with its tag, but the frame begins with the start
   delimiter. Writes are refused because the mux output carries no delimiters, and
-  reads hand the delimiter to the mux as part of the id. Use `KeepDelimiters` with
+  reads hand the delimiter to the mux as part of the tag. Use `KeepDelimiters` with
   `Sequential` or `Pipelined`, where the application itself writes and reads the
   delimiters.
 - **`Raw` with any mux that keeps several requests in flight.** Two messages can
   arrive in a single read and become one frame. Use `Raw` with `Sequential`.
-- **`Fixed(n)` with an id mux.** The id is part of the frame, so the payload must
-  be exactly `n` minus the id size.
-- **Binary ids inside delimiters with `framing.Reject`.** A request whose id
-  contains the end delimiter is refused. Use text ids (a `Tagger` and `IDs` of your
-  own), an `Escaping`, or move the id out with `Prefixed`.
+- **`Fixed(n)` with a tagged mux.** The tag is part of the frame, so the payload must
+  be exactly `n` minus the tag size.
+- **Binary tags inside delimiters with `framing.Reject`.** A request whose tag
+  contains the end delimiter is refused. Use text tags (a `Tagger` and `TagPool` of your
+  own), an `Escaping`, or move the tag out with `Prefixed`.
 - **Escaping by repeating the end delimiter** (`]]` meaning `]`). It can be
   written as an `Escaping`, but the end of a frame is only known when the next
   byte arrives, so a response waits until the following message.
@@ -212,7 +215,7 @@ Every error from `Client.Do` says whether the request may have reached the peer:
 
 | Error | Meaning | Safe to send again |
 |-------|---------|--------------------|
-| `ondari.ErrNotSent` | nothing was written: the client was closed or broken, the context ended first, the framing rejected the request, no correlation id was free, or no connection could be made | yes |
+| `ondari.ErrNotSent` | nothing was written: the client was closed or broken, the context ended first, the framing rejected the request, no tag was free, or no connection could be made | yes |
 | `ondari.ErrNoResponse` | the request was written, or writing it started, and no response came: the context ended, or the channel broke | only if the operation is idempotent |
 
 ```go
@@ -252,7 +255,7 @@ client, err := ondari.Dial(ctx, tcp.NewDialer("server.example:1500"), protocol,
   its `ErrNoResponse` reaches the caller.
 - With `Sequential` and `Pipelined`, a broken channel may only show when the next
   request is written, so that request fails with `ErrNoResponse` and the one after
-  it reconnects. With id-tagged muxes the read loop notices first.
+  it reconnects. With tagged muxes the read loop notices first.
 - `WithReconnect` on `NewClient` fails with `ErrNeedsDialer`.
 
 An `ondari.Dialer` has a `Dial(ctx) (io.ReadWriteCloser, error)` method;
@@ -299,7 +302,7 @@ err = ondari.Serve(ctx, listener, ondari.Forward(upstream), frontProtocol,
 )
 ```
 
-Many front channels share the one upstream client; with an id-tagged mux their
+Many front channels share the one upstream client; with a tagged mux their
 requests travel concurrently. Cancellation of a front request cancels its upstream
 request.
 
@@ -404,7 +407,7 @@ Below `ondari`, a `mux.Link` carries the logger for one channel.
 ## Observing traffic
 
 `ondari.WithObserver(framing.Dump(os.Stderr))` prints every frame in hex, in both
-directions, on either side. Observers see whole frames, ids included.
+directions, on either side. Observers see whole frames, tags included.
 
 ## Concurrency
 
@@ -429,7 +432,7 @@ The pieces an application provides must keep these promises:
 | `Handler` | be safe for concurrent calls; `Pipelined`, the tagged strategies and `Serve` call it from several goroutines. It should return when its context ends, because shutdown waits for running handlers. |
 | `Observer` | be safe for concurrent calls, return quickly and never call the framer it observes; it runs while that framer holds its lock for the direction being observed. |
 | `Tagger`, `Header`, `Escaping`, `Codec` | be safe for concurrent calls if they keep state, since one value is shared by every channel it is assembled into. |
-| `IDs` | be safe for concurrent calls; one allocator serves every request of its channel. |
+| `TagPool` | be safe for concurrent calls; one pool serves every request of its channel. |
 
 Custom framers used through `ondari` only need to allow one `ReadFrame` at the
 same time as one `WriteFrame`, since the mux never calls either concurrently with
@@ -445,26 +448,26 @@ what it can see:
   boundary: payloads that contain the end delimiter, and payloads whose last bytes
   plus the end delimiter would form the delimiter earlier (`a]` before `]]`). Custom
   `Escaping` implementations carry the same duty.
-- **Responses reaching the wrong caller.** If the id of a request that gave up is
+- **Responses reaching the wrong caller.** If the tag of a request that gave up is
   handed out again before its late response arrives, that response reaches the
-  newer request. Whether this can happen is a property of the `IDs` allocator:
-  `SequentialIDs` only reuses an id after going around its whole range, which
-  takes four billion requests with 4-byte ids but only 256 with 1-byte ids;
-  `RandomIDs` never reuses an abandoned id before its response arrives; and
-  `Quarantine` holds it for a chosen time. With small ids, prefer `Quarantine` or
-  `RandomIDs`, especially when one channel carries requests from different
+  newer request. Whether this can happen is a property of the `TagPool`:
+  `SequentialTags` only reuses a tag after going around its whole range, which
+  takes four billion requests with 4-byte tags but only 256 with 1-byte tags;
+  `RandomTags` never reuses an abandoned tag before its response arrives; and
+  `Quarantine` holds it for a chosen time. With small tags, prefer `Quarantine` or
+  `RandomTags`, especially when one channel carries requests from different
   clients.
 - **Handler panics.** A panic in a handler is recovered and handled like an error
   that ends only that channel, or goes to the `ErrorResponder`. The error is
   `ondari.ErrHandlerPanicked`, without the panic value, so replying with the error
   text leaks nothing; the value and stack trace go to the logger.
-- **Errors and logs** carry sizes, delimiters and ids, never payload bytes.
+- **Errors and logs** carry sizes, delimiters and tags, never payload bytes.
 
 Limits are opt-in, and choosing them is up to whoever assembles the protocol:
 
 | Exposure | How to bound it |
 |----------|-----------------|
-| A peer floods requests and every one starts a handler | `ondari.WithMaxConcurrentHandlers(n)`. Once `n` handlers run, the channel stops being read, so the pressure goes back to the peer instead of into memory. Without it, `IDPrefix` and `Tagged` start one goroutine per request, and `Pipelined` queues up to 1024. |
+| A peer floods requests and every one starts a handler | `ondari.WithMaxConcurrentHandlers(n)`. Once `n` handlers run, the channel stops being read, so the pressure goes back to the peer instead of into memory. Without it, `TagPrefix` and `Tagged` start one goroutine per request, and `Pipelined` queues up to 1024. |
 | A frame that never ends grows without limit | Delimited framings stop at `framing.DefaultMaxSize` unless given `MaxSize(n)` or `NoMaxSize()`. Length prefixes stop at what their header can express; a custom `Header` must bound itself. |
 | A peer stays connected and sends nothing, or only bytes before a start delimiter | The package sets no idle timeout. Use channel deadlines, a context per `ServeConn`, or both. |
 | Too many channels | `Serve` takes every channel its `Acceptor` hands over; limit them in the `Acceptor`. |
@@ -473,5 +476,5 @@ Limits are opt-in, and choosing them is up to whoever assembles the protocol:
 Two more points need care:
 
 - `Sequential` and `Pipelined` match responses by position, so they trust the peer to
-  answer every request exactly once and in order. When it may not, use an id.
+  answer every request exactly once and in order. When it may not, use a tagged mux.
 - `framing.Dump` prints whole frames. Never enable it where frames carry secrets.

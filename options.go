@@ -158,7 +158,7 @@ func WithLogger(l *slog.Logger) Option {
 }
 
 // WithObserver adds observers that receive every frame read or written, in
-// both directions, ids included. Repeated uses add up. Observers must be safe
+// both directions, tags included. Repeated uses add up. Observers must be safe
 // for concurrent calls and return quickly.
 func WithObserver(observers ...framing.Observer) Option {
 	return sharedOption(func(s *settings) { s.observers = append(s.observers, observers...) })

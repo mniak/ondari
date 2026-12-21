@@ -23,17 +23,17 @@ var (
 	ErrBroken = errors.New("mux: connection is unusable")
 
 	// ErrShortFrame is wrapped by the error [Prefix] returns from Unwrap
-	// when a frame is shorter than the id.
-	ErrShortFrame = errors.New("mux: frame shorter than its correlation id")
+	// when a frame is shorter than the tag.
+	ErrShortFrame = errors.New("mux: frame shorter than its tag")
 
-	// ErrTooManyInFlight is returned by the built-in [IDs] allocators when
-	// they find no free id, and by tagged requesters, wrapped with
+	// ErrTooManyInFlight is returned by the built-in tag pools when
+	// they find no free tag, and by tagged requesters, wrapped with
 	// [ErrNotSent], for the same reason.
-	ErrTooManyInFlight = errors.New("mux: no free correlation id")
+	ErrTooManyInFlight = errors.New("mux: no free tag")
 )
 
 // Handler answers one request on the responder side. It receives the
-// request payload, without any correlation id, and returns the response
+// request payload, without any tag, and returns the response
 // payload.
 //
 // The context is derived from the one passed to [Responder.Serve] and is
@@ -63,7 +63,7 @@ type Link struct {
 	Framer framing.Framer
 
 	// Logger receives diagnostics, such as dropped messages with an
-	// unknown or unreadable correlation id. Nil discards them.
+	// unknown or unreadable tag. Nil discards them.
 	Logger *slog.Logger
 
 	// MaxInFlight limits how many handlers a [Pipelined] or tagged
@@ -111,7 +111,7 @@ func (l Link) logger() *slog.Logger {
 // their responses. All methods are safe for concurrent use.
 type Requester interface {
 	// Do sends request and waits for its response, until ctx ends. The
-	// request is the payload only; the requester adds any correlation id.
+	// request is the payload only; the requester adds any tag.
 	// Every error the built-in requesters return matches either
 	// [ErrNotSent] or [ErrNoResponse] with errors.Is, and also keeps its
 	// cause.

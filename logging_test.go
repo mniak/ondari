@@ -44,7 +44,7 @@ func (h *recordingHandler) all() []string {
 
 func exerciseEverythingThatLogs(t *testing.T, opts ...ondari.Option) {
 	t.Helper()
-	tagged := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.IDPrefix(4)))
+	tagged := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
 
 	serveWith := func(handler ondari.Handler) (*ondari.Client, io.ReadWriteCloser) {
 		clientEnd, serverEnd := testchan.Pair()
@@ -126,8 +126,8 @@ func TestLoggersBelongToEachInstance(t *testing.T) {
 	assert.Subset(t, mine.all(), []string{
 		"handler failed",
 		"handler panicked",
-		"dropping request with unreadable correlation id",
-		"dropping response with unreadable correlation id",
+		"dropping request with unreadable tag",
+		"dropping response with unreadable tag",
 		"dropping response without a waiting request",
 		"accept failed, retrying",
 	})

@@ -29,7 +29,7 @@ func panicky(_ context.Context, request []byte) ([]byte, error) {
 var securityMuxes = map[string]func() mux.Strategy{
 	"sequential": mux.Sequential,
 	"pipelined":  func() mux.Strategy { return mux.Pipelined(0) },
-	"id prefix":  func() mux.Strategy { return mux.IDPrefix(4) },
+	"tag prefix": func() mux.Strategy { return mux.TagPrefix(4) },
 }
 
 func TestHandlerPanicEndsOnlyItsChannel(t *testing.T) {
@@ -84,7 +84,7 @@ func TestHandlerPanicWithErrorResponderKeepsTheChannel(t *testing.T) {
 
 func TestHandlerPanicDoesNotStopServe(t *testing.T) {
 	acceptor := newMemAcceptor()
-	protocol := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.IDPrefix(4)))
+	protocol := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
 	startServe(t, acceptor, ondari.HandlerFunc(panicky), protocol)
 
 	victim, err := ondari.NewClient(acceptor.connect(t), protocol, ondari.WithRequestTimeout(2*time.Second))
@@ -103,8 +103,8 @@ func TestHandlerPanicDoesNotStopServe(t *testing.T) {
 
 func TestMaxConcurrentHandlers(t *testing.T) {
 	for name, m := range map[string]func() mux.Strategy{
-		"pipelined": func() mux.Strategy { return mux.Pipelined(0) },
-		"id prefix": func() mux.Strategy { return mux.IDPrefix(4) },
+		"pipelined":  func() mux.Strategy { return mux.Pipelined(0) },
+		"tag prefix": func() mux.Strategy { return mux.TagPrefix(4) },
 	} {
 		for _, limit := range []int{0, 2} {
 			t.Run(fmt.Sprintf("%s/limit %d", name, limit), func(t *testing.T) {
@@ -161,7 +161,7 @@ func TestMaxConcurrentHandlersStopsReadingInsteadOfQueueing(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	var started atomic.Int32
-	protocol := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.IDPrefix(4)))
+	protocol := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
 	var frames atomic.Int32
 	clientEnd, serverEnd := testchan.Pair()
 	serve(t, serverEnd, ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
@@ -190,7 +190,7 @@ func TestMaxConcurrentHandlersStopsReadingInsteadOfQueueing(t *testing.T) {
 func TestMaxConcurrentHandlersStillStopsOnCancel(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
-	protocol := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.IDPrefix(4)))
+	protocol := ondari.Options(ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)), ondari.WithMux(mux.TagPrefix(4)))
 	clientEnd, serverEnd := testchan.Pair()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

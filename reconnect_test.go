@@ -19,7 +19,7 @@ import (
 
 var tagged = ondari.Options(
 	ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-	ondari.WithMux(mux.IDPrefix(4)),
+	ondari.WithMux(mux.TagPrefix(4)),
 )
 
 type dialer struct {

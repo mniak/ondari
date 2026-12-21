@@ -59,5 +59,5 @@ func BenchmarkPipelined(b *testing.B) {
 }
 
 func BenchmarkIDPrefix(b *testing.B) {
-	benchmarkClient(b, ondari.Options(lengthPrefixed, ondari.WithMux(mux.IDPrefix(4))))
+	benchmarkClient(b, ondari.Options(lengthPrefixed, ondari.WithMux(mux.TagPrefix(4))))
 }
