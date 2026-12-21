@@ -16,7 +16,7 @@ const idle = 80 * time.Millisecond
 
 func TestClientIdleTimeoutClosesTheConnection(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged, ondari.WithIdleTimeout(idle))
+	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithIdleTimeout(idle))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -47,7 +47,7 @@ func TestClientIdleTimeoutStartsWithTheConnection(t *testing.T) {
 
 func TestClientActivityKeepsTheConnection(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged, ondari.WithIdleTimeout(idle))
+	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithIdleTimeout(idle))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -65,8 +65,8 @@ func TestClientIdleTimeoutSparesLongRequests(t *testing.T) {
 		time.Sleep(3 * idle)
 		return r, nil
 	}
-	d := newDialer(t, slow, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged, ondari.WithIdleTimeout(idle))
+	d := newDialer(t, ondari.HandlerFunc(slow), tagged)
+	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithIdleTimeout(idle))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -78,7 +78,7 @@ func TestClientIdleTimeoutSparesLongRequests(t *testing.T) {
 
 func TestClientIdleTimeoutWithReconnect(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged,
+	c, err := ondari.Dial(context.Background(), d, tagged,
 		ondari.WithIdleTimeout(idle),
 		ondari.WithReconnect(ondari.ConstantBackoff(time.Hour)),
 	)
@@ -101,7 +101,7 @@ func TestClientIdleTimeoutWithReconnect(t *testing.T) {
 
 func TestClientWithoutIdleTimeoutKeepsTheConnection(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged)
+	c, err := ondari.Dial(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -133,7 +133,7 @@ func TestServeConnIdleTimeoutSparesActiveClients(t *testing.T) {
 		return r, nil
 	}
 	a, b := channel.Pipe()
-	serve(t, b, slow, ondari.Options(tagged, ondari.WithIdleTimeout(idle)))
+	serve(t, b, ondari.HandlerFunc(slow), ondari.Options(tagged, ondari.WithIdleTimeout(idle)))
 	c, err := ondari.NewClient(a, tagged)
 	require.NoError(t, err)
 	defer c.Close()
@@ -147,10 +147,10 @@ func TestServeConnIdleTimeoutSparesActiveClients(t *testing.T) {
 
 func TestServeIdleTimeoutIsPerChannel(t *testing.T) {
 	d := newDialer(t, upper, ondari.Options(tagged, ondari.WithIdleTimeout(idle)))
-	quiet, err := ondari.Dial(context.Background(), d.dial, tagged)
+	quiet, err := ondari.Dial(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer quiet.Close()
-	busy, err := ondari.Dial(context.Background(), d.dial, tagged)
+	busy, err := ondari.Dial(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer busy.Close()
 

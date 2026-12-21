@@ -28,7 +28,7 @@ func TestRejectStopsPayloadsThatWouldMoveTheFrameBoundary(t *testing.T) {
 		} {
 			t.Run(tt.name+"/"+name, func(t *testing.T) {
 				rw, out := newDuplex(nil)
-				err := factory(rw).WriteFrame([]byte(tt.payload))
+				err := factory.NewFramer(rw).WriteFrame([]byte(tt.payload))
 				assert.ErrorIs(t, err, framing.ErrRejected)
 				assert.ErrorIs(t, err, framing.ErrDelimiterInPayload)
 				assert.Zero(t, out.Len())
@@ -53,7 +53,7 @@ func TestRejectKeepsAcceptingPayloadsThatCannotMoveTheBoundary(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.end+"/"+tt.payload, func(t *testing.T) {
 			rw, out := newDuplex(nil)
-			f := framing.Terminated(framing.String(tt.end))(rw)
+			f := framing.Terminated(framing.String(tt.end)).NewFramer(rw)
 			require.NoError(t, f.WriteFrame([]byte(tt.payload)))
 			require.NoError(t, f.WriteFrame([]byte("next")))
 
@@ -70,7 +70,7 @@ func TestPayloadsCannotInjectFrames(t *testing.T) {
 		framing.Enclosed(framing.Byte('{'), framing.String("]]")),
 	} {
 		rw, out := newDuplex(nil)
-		f := factory(rw)
+		f := factory.NewFramer(rw)
 		var sent []string
 		for _, payload := range attacker {
 			if f.WriteFrame([]byte(payload)) == nil {

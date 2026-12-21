@@ -30,7 +30,7 @@ func concurrencyFactories() map[string]framing.Factory {
 		"enclosed string": framing.Enclosed(framing.String("BEGIN"), framing.String("END")),
 		"fixed":           framing.Fixed(8),
 		"prefixed":        framing.Prefixed(4, framing.Enclosed(framing.Byte('<'), framing.Byte('>'))),
-		"observed":        framing.Observe(framing.LengthPrefix(framing.Uint16BE), func(framing.Direction, []byte) {}),
+		"observed":        framing.Observe(framing.LengthPrefix(framing.Uint16BE), framing.ObserverFunc(func(framing.Direction, []byte) {})),
 	}
 }
 
@@ -72,7 +72,7 @@ func TestConcurrentWritersNeverInterleaveFrames(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, b := testchan.Pair()
 			defer a.Close()
-			writer, reader := factory(a), factory(b)
+			writer, reader := factory.NewFramer(a), factory.NewFramer(b)
 
 			var wg sync.WaitGroup
 			for g := range goroutines {
@@ -105,7 +105,7 @@ func TestConcurrentReadersEachGetWholeFrames(t *testing.T) {
 	for name, factory := range concurrencyFactories() {
 		t.Run(name, func(t *testing.T) {
 			a, b := testchan.Pair()
-			writer, reader := factory(a), factory(b)
+			writer, reader := factory.NewFramer(a), factory.NewFramer(b)
 			for g := range goroutines {
 				for i := range framesPerGoroutine {
 					require.NoError(t, writer.WriteFrame(frameFor(name, g, i)))
@@ -148,7 +148,7 @@ func TestReadingAndWritingAtTheSameTime(t *testing.T) {
 			a, b := testchan.Pair()
 			defer a.Close()
 			defer b.Close()
-			left, right := factory(a), factory(b)
+			left, right := factory.NewFramer(a), factory.NewFramer(b)
 
 			go func() {
 				for {
@@ -191,7 +191,7 @@ func TestReadingAndWritingAtTheSameTime(t *testing.T) {
 
 func TestRawIsSafeUnderConcurrentUse(t *testing.T) {
 	a, b := testchan.Pair()
-	writer, reader := framing.Raw(16)(a), framing.Raw(16)(b)
+	writer, reader := framing.Raw(16).NewFramer(a), framing.Raw(16).NewFramer(b)
 
 	var wg sync.WaitGroup
 	for range goroutines {
@@ -228,12 +228,12 @@ func TestRawIsSafeUnderConcurrentUse(t *testing.T) {
 
 func TestObserversGetTheirOwnCopy(t *testing.T) {
 	rw, out := newDuplex([]byte{0, 2, 'h', 'i'})
-	vandal := func(_ framing.Direction, frame []byte) {
+	vandal := framing.ObserverFunc(func(_ framing.Direction, frame []byte) {
 		for i := range frame {
 			frame[i] = 'X'
 		}
-	}
-	f := framing.Observe(framing.LengthPrefix(framing.Uint16BE), vandal)(rw)
+	})
+	f := framing.Observe(framing.LengthPrefix(framing.Uint16BE), vandal).NewFramer(rw)
 
 	got, err := f.ReadFrame()
 	require.NoError(t, err)
@@ -250,13 +250,13 @@ func TestObserversSeeFramesInWireOrder(t *testing.T) {
 	defer b.Close()
 	var mu sync.Mutex
 	var seen []string
-	record := func(_ framing.Direction, frame []byte) {
+	record := framing.ObserverFunc(func(_ framing.Direction, frame []byte) {
 		mu.Lock()
 		seen = append(seen, string(frame))
 		mu.Unlock()
-	}
-	writer := framing.Observe(framing.Terminated(framing.Byte('\n')), record)(a)
-	reader := framing.Terminated(framing.Byte('\n'))(b)
+	})
+	writer := framing.Observe(framing.Terminated(framing.Byte('\n')), record).NewFramer(a)
+	reader := framing.Terminated(framing.Byte('\n')).NewFramer(b)
 
 	var wg sync.WaitGroup
 	for g := range goroutines {
@@ -294,7 +294,7 @@ func TestDumpSharedByManyFramers(t *testing.T) {
 			a, b := testchan.Pair()
 			defer a.Close()
 			defer b.Close()
-			f := framing.Observe(framing.LengthPrefix(framing.Uint8), dump)(a)
+			f := framing.Observe(framing.LengthPrefix(framing.Uint8), dump).NewFramer(a)
 			for range framesPerGoroutine {
 				assert.NoError(t, f.WriteFrame([]byte("0123456789")))
 			}

@@ -32,10 +32,18 @@ func (d Direction) String() string {
 	}
 }
 
-// Observer is called with every frame read or written successfully. The frame
-// is a copy owned by the observer. An Observer may be called concurrently,
-// once for a read and once for a write, and blocks the framer while it runs.
-type Observer func(dir Direction, frame []byte)
+// Observer is told about every frame read or written successfully. The frame
+// is a copy owned by the observer. Observe may be called concurrently, once
+// for a read and once for a write, and blocks the framer while it runs.
+type Observer interface {
+	Observe(dir Direction, frame []byte)
+}
+
+// ObserverFunc is a function that implements [Observer].
+type ObserverFunc func(dir Direction, frame []byte)
+
+// Observe calls f(dir, frame).
+func (f ObserverFunc) Observe(dir Direction, frame []byte) { f(dir, frame) }
 
 // Observe returns a [Factory] that wraps the framers of f and calls each
 // observer, in order, after every successful ReadFrame and WriteFrame. Frames
@@ -46,9 +54,9 @@ func Observe(f Factory, observers ...Observer) Factory {
 	if len(observers) == 0 {
 		return f
 	}
-	return func(rw io.ReadWriter) Framer {
-		return &observed{inner: f(rw), observers: observers}
-	}
+	return FactoryFunc(func(rw io.ReadWriter) Framer {
+		return &observed{inner: f.NewFramer(rw), observers: observers}
+	})
 }
 
 type observed struct {
@@ -79,7 +87,7 @@ func (o *observed) WriteFrame(frame []byte) error {
 
 func (o *observed) notify(dir Direction, frame []byte) {
 	for _, observe := range o.observers {
-		observe(dir, bytes.Clone(frame))
+		observe.Observe(dir, bytes.Clone(frame))
 	}
 }
 
@@ -88,7 +96,7 @@ func (o *observed) notify(dir Direction, frame []byte) {
 // frame length. It is safe for concurrent use, and write errors are ignored.
 func Dump(w io.Writer) Observer {
 	var mu sync.Mutex
-	return func(dir Direction, frame []byte) {
+	return ObserverFunc(func(dir Direction, frame []byte) {
 		mu.Lock()
 		defer mu.Unlock()
 		arrow := "<<"
@@ -96,5 +104,5 @@ func Dump(w io.Writer) Observer {
 			arrow = ">>"
 		}
 		fmt.Fprintf(w, "%s %d bytes\n%s", arrow, len(frame), hex.Dump(frame))
-	}
+	})
 }

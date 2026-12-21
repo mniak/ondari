@@ -34,9 +34,17 @@ type IDs interface {
 	Abandon(id string)
 }
 
-// IDFactory creates a fresh [IDs] allocator. A tagged strategy calls it
+// IDFactory creates fresh [IDs] allocators. A tagged strategy calls NewIDs
 // once per requester; responders do not allocate ids.
-type IDFactory func() IDs
+type IDFactory interface {
+	NewIDs() IDs
+}
+
+// IDFactoryFunc is a function that implements [IDFactory].
+type IDFactoryFunc func() IDs
+
+// NewIDs calls f().
+func (f IDFactoryFunc) NewIDs() IDs { return f() }
 
 const idAttempts = 16
 
@@ -48,9 +56,9 @@ const idAttempts = 16
 // Acquire fails if size is less than 1. The allocators are safe for
 // concurrent use.
 func SequentialIDs(size int) IDFactory {
-	return func() IDs {
+	return IDFactoryFunc(func() IDs {
 		return &sequentialIDs{size: size, inFlight: make(map[string]struct{})}
-	}
+	})
 }
 
 type sequentialIDs struct {
@@ -101,9 +109,9 @@ func (s *sequentialIDs) Abandon(id string) {
 // Acquire fails if size is less than 1 or if reading random bytes fails.
 // The allocators are safe for concurrent use.
 func RandomIDs(size int) IDFactory {
-	return func() IDs {
+	return IDFactoryFunc(func() IDs {
 		return &randomIDs{size: size, reserved: make(map[string]struct{})}
-	}
+	})
 }
 
 type randomIDs struct {
@@ -148,13 +156,13 @@ func (r *randomIDs) Abandon(string) {}
 // returns an error. The allocators are safe for concurrent use if the
 // wrapped ones are.
 func Quarantine(ids IDFactory, d time.Duration) IDFactory {
-	return func() IDs {
+	return IDFactoryFunc(func() IDs {
 		var inner IDs
 		if ids != nil {
-			inner = ids()
+			inner = ids.NewIDs()
 		}
 		return &quarantine{inner: inner, d: d, timers: make(map[string]*time.Timer)}
-	}
+	})
 }
 
 type quarantine struct {

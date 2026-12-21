@@ -19,7 +19,7 @@ func benchmarkClient(b *testing.B, protocol ondari.Option) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	clientEnd, serverEnd := testchan.Pair()
-	go ondari.ServeConn(ctx, serverEnd, echo, protocol)
+	go ondari.ServeConn(ctx, serverEnd, ondari.HandlerFunc(echo), protocol)
 	c, err := ondari.NewClient(clientEnd, protocol)
 	if err != nil {
 		b.Fatal(err)

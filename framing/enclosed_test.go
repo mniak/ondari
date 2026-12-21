@@ -71,21 +71,21 @@ func TestEnclosedVariants(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name+"/without delimiters", func(t *testing.T) {
 			rw, _ := newDuplex([]byte(tt.wire))
-			assert.Equal(t, tt.bare, readAll(t, framing.Enclosed(tt.start, tt.end)(rw)))
+			assert.Equal(t, tt.bare, readAll(t, framing.Enclosed(tt.start, tt.end).NewFramer(rw)))
 		})
 		t.Run(tt.name+"/keeping delimiters", func(t *testing.T) {
 			rw, _ := newDuplex([]byte(tt.wire))
-			assert.Equal(t, tt.kept, readAll(t, framing.Enclosed(tt.start, tt.end, framing.KeepDelimiters())(rw)))
+			assert.Equal(t, tt.kept, readAll(t, framing.Enclosed(tt.start, tt.end, framing.KeepDelimiters()).NewFramer(rw)))
 		})
 		t.Run(tt.name+"/fragmented reads", func(t *testing.T) {
 			rw := &duplex{Reader: iotest.OneByteReader(strings.NewReader(tt.wire)), Writer: io.Discard}
-			assert.Equal(t, tt.bare, readAll(t, framing.Enclosed(tt.start, tt.end)(rw)))
+			assert.Equal(t, tt.bare, readAll(t, framing.Enclosed(tt.start, tt.end).NewFramer(rw)))
 		})
 		t.Run(tt.name+"/writing", func(t *testing.T) {
 			bare, outBare := newDuplex(nil)
 			kept, outKept := newDuplex(nil)
-			fb := framing.Enclosed(tt.start, tt.end)(bare)
-			fk := framing.Enclosed(tt.start, tt.end, framing.KeepDelimiters())(kept)
+			fb := framing.Enclosed(tt.start, tt.end).NewFramer(bare)
+			fk := framing.Enclosed(tt.start, tt.end, framing.KeepDelimiters()).NewFramer(kept)
 			for i := range tt.bare {
 				require.NoError(t, fb.WriteFrame([]byte(tt.bare[i])))
 				require.NoError(t, fk.WriteFrame([]byte(tt.kept[i])))
@@ -111,47 +111,47 @@ func TestEnclosedIgnoresEverythingBeforeTheStart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rw, _ := newDuplex([]byte(tt.wire))
-			assert.Equal(t, tt.want, readAll(t, framing.Enclosed(tt.start, tt.end)(rw)))
+			assert.Equal(t, tt.want, readAll(t, framing.Enclosed(tt.start, tt.end).NewFramer(rw)))
 
 			rw = &duplex{Reader: iotest.OneByteReader(strings.NewReader(tt.wire)), Writer: io.Discard}
-			assert.Equal(t, tt.want, readAll(t, framing.Enclosed(tt.start, tt.end)(rw)))
+			assert.Equal(t, tt.want, readAll(t, framing.Enclosed(tt.start, tt.end).NewFramer(rw)))
 		})
 	}
 
 	t.Run("garbage larger than the read buffer", func(t *testing.T) {
 		wire := strings.Repeat("z", 100_000) + "[ok]"
 		rw, _ := newDuplex([]byte(wire))
-		assert.Equal(t, []string{"ok"}, readAll(t, framing.Enclosed(framing.Byte('['), framing.Byte(']'))(rw)))
+		assert.Equal(t, []string{"ok"}, readAll(t, framing.Enclosed(framing.Byte('['), framing.Byte(']')).NewFramer(rw)))
 	})
 
 	t.Run("start split across the read buffer boundary", func(t *testing.T) {
 		wire := strings.Repeat("z", 4095) + "BEGINdataEND"
 		rw, _ := newDuplex([]byte(wire))
-		assert.Equal(t, []string{"data"}, readAll(t, framing.Enclosed(framing.String("BEGIN"), framing.String("END"))(rw)))
+		assert.Equal(t, []string{"data"}, readAll(t, framing.Enclosed(framing.String("BEGIN"), framing.String("END")).NewFramer(rw)))
 	})
 
 	t.Run("only garbage is a clean end", func(t *testing.T) {
 		rw, _ := newDuplex([]byte("nothing to see"))
-		_, err := framing.Enclosed(framing.Byte('['), framing.Byte(']'))(rw).ReadFrame()
+		_, err := framing.Enclosed(framing.Byte('['), framing.Byte(']')).NewFramer(rw).ReadFrame()
 		assert.ErrorIs(t, err, io.EOF)
 	})
 
 	t.Run("start delimiter inside a frame is data", func(t *testing.T) {
 		rw, _ := newDuplex([]byte("<a<b>"))
-		assert.Equal(t, []string{"a<b"}, readAll(t, framing.Enclosed(framing.Byte('<'), framing.Byte('>'))(rw)))
+		assert.Equal(t, []string{"a<b"}, readAll(t, framing.Enclosed(framing.Byte('<'), framing.Byte('>')).NewFramer(rw)))
 	})
 }
 
 func TestEnclosedErrors(t *testing.T) {
 	t.Run("stream ends inside a frame", func(t *testing.T) {
 		rw, _ := newDuplex([]byte("[partial"))
-		_, err := framing.Enclosed(framing.Byte('['), framing.Byte(']'))(rw).ReadFrame()
+		_, err := framing.Enclosed(framing.Byte('['), framing.Byte(']')).NewFramer(rw).ReadFrame()
 		assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	})
 
 	t.Run("payload containing the end delimiter is rejected", func(t *testing.T) {
 		rw, out := newDuplex(nil)
-		err := framing.Enclosed(framing.Byte('<'), framing.Byte('>'))(rw).WriteFrame([]byte{0, 0, 0, '>'})
+		err := framing.Enclosed(framing.Byte('<'), framing.Byte('>')).NewFramer(rw).WriteFrame([]byte{0, 0, 0, '>'})
 		assert.ErrorIs(t, err, framing.ErrRejected)
 		assert.ErrorIs(t, err, framing.ErrDelimiterInPayload)
 		assert.Zero(t, out.Len())
@@ -160,7 +160,7 @@ func TestEnclosedErrors(t *testing.T) {
 	t.Run("binary payloads without the end delimiter", func(t *testing.T) {
 		payload := []byte{0, 1, '<', 0xff, 0x00, '[', ']'}
 		rw, out := newDuplex(nil)
-		f := framing.Enclosed(framing.Byte('<'), framing.Byte('>'))(rw)
+		f := framing.Enclosed(framing.Byte('<'), framing.Byte('>')).NewFramer(rw)
 		require.NoError(t, f.WriteFrame(payload))
 		rw.Reader = bytes.NewReader(out.Bytes())
 		got, err := f.ReadFrame()
@@ -178,7 +178,7 @@ func TestEnclosedErrors(t *testing.T) {
 		} {
 			t.Run(name, func(t *testing.T) {
 				rw, out := newDuplex(nil)
-				err := framing.Enclosed(framing.Byte('['), framing.Byte(']'), framing.KeepDelimiters())(rw).WriteFrame([]byte(frame))
+				err := framing.Enclosed(framing.Byte('['), framing.Byte(']'), framing.KeepDelimiters()).NewFramer(rw).WriteFrame([]byte(frame))
 				assert.ErrorIs(t, err, framing.ErrRejected)
 				assert.Zero(t, out.Len())
 			})
@@ -195,7 +195,7 @@ func TestEnclosedErrors(t *testing.T) {
 			"nil escaping end": framing.Terminated(framing.Byte(']'), framing.WithEscaping(nil)),
 		} {
 			t.Run(name, func(t *testing.T) {
-				f := factory(rw)
+				f := factory.NewFramer(rw)
 				_, err := f.ReadFrame()
 				assert.Error(t, err)
 				assert.Error(t, f.WriteFrame([]byte("x")))
@@ -209,7 +209,7 @@ func TestEnclosedErrors(t *testing.T) {
 		start[0], end[0] = '!', '!'
 
 		rw, _ := newDuplex([]byte("[a]"))
-		got, err := factory(rw).ReadFrame()
+		got, err := factory.NewFramer(rw).ReadFrame()
 		require.NoError(t, err)
 		assert.Equal(t, "a", string(got))
 	})
@@ -231,17 +231,17 @@ func TestTerminatedVariants(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name+"/without terminator", func(t *testing.T) {
 			rw, _ := newDuplex([]byte(tt.wire))
-			assert.Equal(t, tt.bare, readAll(t, framing.Terminated(tt.end)(rw)))
+			assert.Equal(t, tt.bare, readAll(t, framing.Terminated(tt.end).NewFramer(rw)))
 		})
 		t.Run(tt.name+"/keeping terminator", func(t *testing.T) {
 			rw, _ := newDuplex([]byte(tt.wire))
-			assert.Equal(t, tt.kept, readAll(t, framing.Terminated(tt.end, framing.KeepDelimiters())(rw)))
+			assert.Equal(t, tt.kept, readAll(t, framing.Terminated(tt.end, framing.KeepDelimiters()).NewFramer(rw)))
 		})
 		t.Run(tt.name+"/writing", func(t *testing.T) {
 			bare, outBare := newDuplex(nil)
 			kept, outKept := newDuplex(nil)
-			fb := framing.Terminated(tt.end)(bare)
-			fk := framing.Terminated(tt.end, framing.KeepDelimiters())(kept)
+			fb := framing.Terminated(tt.end).NewFramer(bare)
+			fk := framing.Terminated(tt.end, framing.KeepDelimiters()).NewFramer(kept)
 			for i := range tt.bare {
 				require.NoError(t, fb.WriteFrame([]byte(tt.bare[i])))
 				require.NoError(t, fk.WriteFrame([]byte(tt.kept[i])))
@@ -253,7 +253,7 @@ func TestTerminatedVariants(t *testing.T) {
 
 	t.Run("keeping the terminator requires it when writing", func(t *testing.T) {
 		rw, out := newDuplex(nil)
-		err := framing.Terminated(framing.Byte('\n'), framing.KeepDelimiters())(rw).WriteFrame([]byte("no newline"))
+		err := framing.Terminated(framing.Byte('\n'), framing.KeepDelimiters()).NewFramer(rw).WriteFrame([]byte("no newline"))
 		assert.ErrorIs(t, err, framing.ErrRejected)
 		assert.ErrorIs(t, err, framing.ErrMissingDelimiters)
 		assert.Zero(t, out.Len())
@@ -298,7 +298,7 @@ func (e escapeByte) ReadBody(r *framing.BodyReader, d framing.Delimiters) ([]byt
 func TestCustomEscapeByte(t *testing.T) {
 	payload := []byte{'a', '>', '\\', 0, 0, 0, '>', 'z'}
 	rw, out := newDuplex(nil)
-	f := framing.Enclosed(framing.Byte('<'), framing.Byte('>'), framing.WithEscaping(escapeByte('\\')))(rw)
+	f := framing.Enclosed(framing.Byte('<'), framing.Byte('>'), framing.WithEscaping(escapeByte('\\'))).NewFramer(rw)
 
 	require.NoError(t, f.WriteFrame(payload))
 	assert.Equal(t, `<a\>\\`+"\x00\x00\x00"+`\>z>`, out.String())
@@ -311,7 +311,7 @@ func TestCustomEscapeByte(t *testing.T) {
 
 func TestCustomEscapeKeepingDelimiters(t *testing.T) {
 	rw, out := newDuplex(nil)
-	f := framing.Enclosed(framing.Byte('<'), framing.Byte('>'), framing.WithEscaping(escapeByte('\\')), framing.KeepDelimiters())(rw)
+	f := framing.Enclosed(framing.Byte('<'), framing.Byte('>'), framing.WithEscaping(escapeByte('\\')), framing.KeepDelimiters()).NewFramer(rw)
 
 	require.NoError(t, f.WriteFrame([]byte("<a>b>")))
 	assert.Equal(t, `<a\>b>`, out.String())
@@ -357,7 +357,7 @@ func TestCustomDoublingEscape(t *testing.T) {
 
 	t.Run("round trip", func(t *testing.T) {
 		rw, out := newDuplex(nil)
-		f := enclosed(rw)
+		f := enclosed.NewFramer(rw)
 
 		require.NoError(t, f.WriteFrame([]byte("a]b]]c")))
 		require.NoError(t, f.WriteFrame([]byte("]")))
@@ -370,7 +370,7 @@ func TestCustomDoublingEscape(t *testing.T) {
 	t.Run("the end of a frame is only known when the next byte arrives", func(t *testing.T) {
 		pr, pw := io.Pipe()
 		defer pr.Close()
-		f := enclosed(&duplex{Reader: pr, Writer: io.Discard})
+		f := enclosed.NewFramer(&duplex{Reader: pr, Writer: io.Discard})
 
 		got := make(chan string, 1)
 		go func() {

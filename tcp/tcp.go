@@ -72,19 +72,29 @@ func Dial(ctx context.Context, address string, opts ...Option) (net.Conn, error)
 	return (&tls.Dialer{Config: tlsCfg}).DialContext(ctx, "tcp", address)
 }
 
-// Dialer returns a function that calls [Dial] with address and opts each
-// time it is called. It has the shape of ondari.Dialer, so it can be given
-// to ondari.Dial to open and reopen connections. The options are applied
-// again on every call, so files given to TLS options are read again on
-// every dial.
-func Dialer(address string, opts ...Option) func(context.Context) (io.ReadWriteCloser, error) {
-	return func(ctx context.Context) (io.ReadWriteCloser, error) {
-		conn, err := Dial(ctx, address, opts...)
-		if err != nil {
-			return nil, err
-		}
-		return conn, nil
+// Dialer opens TCP connections to Address with Options, calling [Dial] each
+// time. It implements ondari.Dialer, so it can be given to ondari.Dial to open
+// and reopen connections. The options are applied again on every dial, so
+// files given to TLS options are read again each time. A Dialer is safe for
+// concurrent use as long as its fields are not changed.
+type Dialer struct {
+	Address string
+	Options []Option
+}
+
+// NewDialer returns a [Dialer] for address with opts.
+func NewDialer(address string, opts ...Option) *Dialer {
+	return &Dialer{Address: address, Options: opts}
+}
+
+// Dial calls [Dial] with the address and options of d. It returns either a
+// connection or an error, never a nil connection without an error.
+func (d *Dialer) Dial(ctx context.Context) (io.ReadWriteCloser, error) {
+	conn, err := Dial(ctx, d.Address, d.Options...)
+	if err != nil {
+		return nil, err
 	}
+	return conn, nil
 }
 
 // ListenOption configures [Listen].

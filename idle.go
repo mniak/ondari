@@ -92,13 +92,13 @@ func (w *idleWatch) guard(h Handler) Handler {
 	if w == nil {
 		return h
 	}
-	return func(ctx context.Context, request []byte) ([]byte, error) {
+	return HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 		if !w.begin() {
 			return nil, ErrIdle
 		}
 		defer w.end()
-		return h(ctx, request)
-	}
+		return h.Handle(ctx, request)
+	})
 }
 
 func (w *idleWatch) stop() {

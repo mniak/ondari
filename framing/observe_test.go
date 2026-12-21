@@ -20,10 +20,10 @@ type seen struct {
 
 func TestObserveSeesSuccessfulFramesOnly(t *testing.T) {
 	var log []seen
-	record := func(dir framing.Direction, frame []byte) { log = append(log, seen{dir, string(frame)}) }
+	record := framing.ObserverFunc(func(dir framing.Direction, frame []byte) { log = append(log, seen{dir, string(frame)}) })
 
 	rw, out := newDuplex([]byte{2, 'h', 'i', 5, 'x'})
-	f := framing.Observe(framing.LengthPrefix(framing.Uint8), record)(rw)
+	f := framing.Observe(framing.LengthPrefix(framing.Uint8), record).NewFramer(rw)
 
 	got, err := f.ReadFrame()
 	require.NoError(t, err)
@@ -42,9 +42,9 @@ func TestObserveCallsEveryObserver(t *testing.T) {
 	var a, b int
 	rw, _ := newDuplex([]byte("x;"))
 	f := framing.Observe(framing.Terminated(framing.Byte(';')),
-		func(framing.Direction, []byte) { a++ },
-		func(framing.Direction, []byte) { b++ },
-	)(rw)
+		framing.ObserverFunc(func(framing.Direction, []byte) { a++ }),
+		framing.ObserverFunc(func(framing.Direction, []byte) { b++ }),
+	).NewFramer(rw)
 
 	_, err := f.ReadFrame()
 	require.NoError(t, err)
@@ -54,7 +54,7 @@ func TestObserveCallsEveryObserver(t *testing.T) {
 
 func TestObserveWithoutObserversKeepsTheFactory(t *testing.T) {
 	rw, _ := newDuplex([]byte("abc"))
-	f := framing.Observe(framing.Raw(0))(rw)
+	f := framing.Observe(framing.Raw(0)).NewFramer(rw)
 	got, err := f.ReadFrame()
 	require.NoError(t, err)
 	assert.Equal(t, "abc", string(got))
@@ -63,7 +63,7 @@ func TestObserveWithoutObserversKeepsTheFactory(t *testing.T) {
 func TestObserveIgnoresReadErrors(t *testing.T) {
 	called := false
 	rw := &duplex{Reader: iotestErr{errors.New("boom")}, Writer: io.Discard}
-	f := framing.Observe(framing.Raw(0), func(framing.Direction, []byte) { called = true })(rw)
+	f := framing.Observe(framing.Raw(0), framing.ObserverFunc(func(framing.Direction, []byte) { called = true })).NewFramer(rw)
 
 	_, err := f.ReadFrame()
 
@@ -79,8 +79,8 @@ func TestDump(t *testing.T) {
 	var buf bytes.Buffer
 	dump := framing.Dump(&buf)
 
-	dump(framing.Outbound, []byte("AB"))
-	dump(framing.Inbound, []byte{0xff})
+	dump.Observe(framing.Outbound, []byte("AB"))
+	dump.Observe(framing.Inbound, []byte{0xff})
 
 	out := buf.String()
 	assert.Contains(t, out, ">> 2 bytes\n00000000  41 42")
@@ -96,7 +96,7 @@ func TestDumpIsSafeForConcurrentUse(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			dump(framing.Outbound, []byte("0123456789"))
+			dump.Observe(framing.Outbound, []byte("0123456789"))
 		}()
 	}
 	wg.Wait()

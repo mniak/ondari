@@ -199,7 +199,7 @@ func delimitedFactory(d Delimiters, needsStart bool, opts []DelimiterOption) Fac
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	return func(rw io.ReadWriter) Framer {
+	return FactoryFunc(func(rw io.ReadWriter) Framer {
 		switch {
 		case needsStart && len(d.Start) == 0:
 			return errFramer{errors.New("framing: empty start delimiter")}
@@ -211,7 +211,7 @@ func delimitedFactory(d Delimiters, needsStart bool, opts []DelimiterOption) Fac
 			return errFramer{fmt.Errorf("framing: maximum size must be positive, got %d", cfg.maxSize)}
 		}
 		return &delimited{w: rw, r: BufferedReader(rw), d: d, cfg: cfg}
-	}
+	})
 }
 
 type delimited struct {

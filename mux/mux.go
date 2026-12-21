@@ -40,7 +40,17 @@ var (
 // canceled when Serve returns. A non-nil error aborts Serve: the channel is
 // closed and Serve returns the error, wrapped. Responders of [Pipelined] and
 // the tagged strategies call the handler from several goroutines at once.
-type Handler func(ctx context.Context, request []byte) ([]byte, error)
+type Handler interface {
+	Handle(ctx context.Context, request []byte) ([]byte, error)
+}
+
+// HandlerFunc is a function that implements [Handler].
+type HandlerFunc func(ctx context.Context, request []byte) ([]byte, error)
+
+// Handle calls f(ctx, request).
+func (f HandlerFunc) Handle(ctx context.Context, request []byte) ([]byte, error) {
+	return f(ctx, request)
+}
 
 // Link is the end of a channel that a [Strategy] works with.
 type Link struct {

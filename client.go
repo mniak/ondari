@@ -40,34 +40,50 @@ var (
 	errInvalidSetup = errors.New("ondari: framing and mux must not be nil")
 )
 
-// Dialer opens a new channel. It must honor ctx, and must return either a
+// Dialer opens new channels. Dial must honor ctx, and must return either a
 // non-nil channel or an error. [Dial] calls it to open the first channel and,
 // with [WithReconnect], to replace broken ones; only one call runs at a time
-// per client. The Dial methods of [*github.com/mniak/ondari/channel.Listener]
-// and the function returned by tcp.Dialer fit this type.
-type Dialer func(ctx context.Context) (io.ReadWriteCloser, error)
+// per client. [*github.com/mniak/ondari/channel.Listener] and
+// [*github.com/mniak/ondari/tcp.Dialer] implement it.
+type Dialer interface {
+	Dial(ctx context.Context) (io.ReadWriteCloser, error)
+}
 
-// Backoff returns how long a reconnecting client waits after failures
+// DialerFunc is a function that implements [Dialer].
+type DialerFunc func(ctx context.Context) (io.ReadWriteCloser, error)
+
+// Dial calls f(ctx).
+func (f DialerFunc) Dial(ctx context.Context) (io.ReadWriteCloser, error) { return f(ctx) }
+
+// Backoff decides how long a reconnecting client waits after failures
 // consecutive failed dials (starting at 1) before dialing again. During that
 // time requests fail at once with [ErrUnavailable]. See [WithReconnect].
-type Backoff func(failures int) time.Duration
+type Backoff interface {
+	Delay(failures int) time.Duration
+}
+
+// BackoffFunc is a function that implements [Backoff].
+type BackoffFunc func(failures int) time.Duration
+
+// Delay calls f(failures).
+func (f BackoffFunc) Delay(failures int) time.Duration { return f(failures) }
 
 // ConstantBackoff returns a [Backoff] that always waits d.
 func ConstantBackoff(d time.Duration) Backoff {
-	return func(int) time.Duration { return d }
+	return BackoffFunc(func(int) time.Duration { return d })
 }
 
 // ExponentialBackoff returns a [Backoff] that waits base after the first
 // failure and doubles the wait after each further failure, never exceeding
 // limit. If base is greater than limit, it always waits limit.
 func ExponentialBackoff(base, limit time.Duration) Backoff {
-	return func(failures int) time.Duration {
+	return BackoffFunc(func(failures int) time.Duration {
 		d := base
 		for i := 1; i < failures && d < limit; i++ {
 			d *= 2
 		}
 		return min(d, limit)
-	}
+	})
 }
 
 type connection struct {
@@ -137,7 +153,7 @@ func Dial(ctx context.Context, dial Dialer, opts ...ClientOption) (*Client, erro
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	channel, err := dial(ctx)
+	channel, err := dial.Dial(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +177,7 @@ func newClient(s *clientSettings, dial Dialer, channel io.ReadWriteCloser) (*Cli
 		return nil, err
 	}
 	c.current = conn
-	c.handler = Chain(c.do, s.middleware...)
+	c.handler = Chain(HandlerFunc(c.do), s.middleware...)
 	return c, nil
 }
 
@@ -203,7 +219,7 @@ func (c *Client) Do(ctx context.Context, request []byte) ([]byte, error) {
 		ctx, cancel = context.WithTimeout(ctx, c.s.requestTimeout)
 		defer cancel()
 	}
-	return c.handler(ctx, request)
+	return c.handler.Handle(ctx, request)
 }
 
 func (c *Client) do(ctx context.Context, request []byte) ([]byte, error) {
@@ -292,7 +308,7 @@ func (c *Client) redial(ctx context.Context, stale *connection) error {
 			c.failures++
 			c.lastErr = err
 			if c.s.backoff != nil {
-				c.retryAt = time.Now().Add(c.s.backoff(c.failures))
+				c.retryAt = time.Now().Add(c.s.backoff.Delay(c.failures))
 			}
 		}
 		log.Warn("reconnect failed", "error", err, "failures", c.failures)
@@ -312,7 +328,7 @@ func (c *Client) redial(ctx context.Context, stale *connection) error {
 }
 
 func (c *Client) connect(ctx context.Context) (*connection, error) {
-	channel, err := c.dial(ctx)
+	channel, err := c.dial.Dial(ctx)
 	if err != nil {
 		return nil, err
 	}

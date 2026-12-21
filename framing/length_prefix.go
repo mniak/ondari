@@ -96,7 +96,7 @@ const eagerAllocLimit = 64 * 1024
 // in full before their bytes arrive. A nil header or one with a size below 1
 // makes the framer fail every call.
 func LengthPrefix(h Header) Factory {
-	return func(rw io.ReadWriter) Framer {
+	return FactoryFunc(func(rw io.ReadWriter) Framer {
 		if h == nil {
 			return errFramer{errors.New("framing: length prefix without a header")}
 		}
@@ -104,7 +104,7 @@ func LengthPrefix(h Header) Factory {
 			return errFramer{fmt.Errorf("%w: header size must be positive", ErrInvalidHeader)}
 		}
 		return &lengthPrefix{rw: rw, header: h, buf: make([]byte, h.Size())}
-	}
+	})
 }
 
 type lengthPrefix struct {

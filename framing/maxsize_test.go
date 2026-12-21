@@ -24,12 +24,12 @@ func delimitedFactories(opts ...framing.DelimiterOption) map[string]framing.Fact
 func roundTrip(t *testing.T, factory framing.Factory, payload []byte) ([]byte, error, error) {
 	t.Helper()
 	rw, out := newDuplex(nil)
-	writeErr := factory(rw).WriteFrame(payload)
+	writeErr := factory.NewFramer(rw).WriteFrame(payload)
 	if writeErr != nil {
 		return nil, writeErr, nil
 	}
 	rw.Reader = bytes.NewReader(out.Bytes())
-	got, readErr := factory(rw).ReadFrame()
+	got, readErr := factory.NewFramer(rw).ReadFrame()
 	return got, nil, readErr
 }
 
@@ -59,7 +59,7 @@ func TestCustomMaximumSize(t *testing.T) {
 			assert.Equal(t, "abcd", string(got))
 
 			rw, out := newDuplex(nil)
-			err := factory(rw).WriteFrame([]byte("abcde"))
+			err := factory.NewFramer(rw).WriteFrame([]byte("abcde"))
 			assert.ErrorIs(t, err, framing.ErrRejected)
 			assert.ErrorIs(t, err, framing.ErrFrameTooLarge)
 			assert.Zero(t, out.Len())
@@ -82,7 +82,7 @@ func TestReadingAnOversizedFrameFails(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			for _, reader := range []io.Reader{strings.NewReader(tt.wire), iotest.OneByteReader(strings.NewReader(tt.wire))} {
-				_, err := tt.factory(&duplex{Reader: reader, Writer: io.Discard}).ReadFrame()
+				_, err := tt.factory.NewFramer(&duplex{Reader: reader, Writer: io.Discard}).ReadFrame()
 				if name == "end split at the limit" {
 					assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
 					continue
@@ -95,7 +95,7 @@ func TestReadingAnOversizedFrameFails(t *testing.T) {
 
 func TestMaximumSizeDoesNotBufferTheOversizedFrame(t *testing.T) {
 	endless := io.MultiReader(strings.NewReader("["), &repeatReader{data: []byte("z")})
-	f := framing.Enclosed(framing.Byte('['), framing.Byte(']'), framing.MaxSize(1024))(&duplex{Reader: endless, Writer: io.Discard})
+	f := framing.Enclosed(framing.Byte('['), framing.Byte(']'), framing.MaxSize(1024)).NewFramer(&duplex{Reader: endless, Writer: io.Discard})
 
 	_, err := f.ReadFrame()
 
@@ -114,7 +114,7 @@ func TestMaximumSizeCountsTheBytesOnTheWire(t *testing.T) {
 	assert.ErrorIs(t, writeErr, framing.ErrFrameTooLarge)
 
 	rw, _ := newDuplex([]byte(`<a\>\>b>`))
-	_, err := factory(rw).ReadFrame()
+	_, err := factory.NewFramer(rw).ReadFrame()
 	assert.ErrorIs(t, err, framing.ErrFrameTooLarge)
 }
 
@@ -122,7 +122,7 @@ func TestMaximumSizeIgnoresTheDelimitersAndTheGarbageBeforeThem(t *testing.T) {
 	f := framing.Enclosed(framing.String("BEGIN"), framing.String("END"), framing.MaxSize(2), framing.KeepDelimiters())
 	rw, _ := newDuplex([]byte(strings.Repeat("noise", 1000) + "BEGINokEND"))
 
-	got, err := f(rw).ReadFrame()
+	got, err := f.NewFramer(rw).ReadFrame()
 
 	require.NoError(t, err)
 	assert.Equal(t, "BEGINokEND", string(got))
@@ -142,7 +142,7 @@ func TestNoMaximumSize(t *testing.T) {
 
 func TestInvalidMaximumSizes(t *testing.T) {
 	for _, n := range []int{0, -5} {
-		f := framing.Terminated(framing.Byte('\n'), framing.MaxSize(n))(&duplex{Reader: strings.NewReader("a\n"), Writer: io.Discard})
+		f := framing.Terminated(framing.Byte('\n'), framing.MaxSize(n)).NewFramer(&duplex{Reader: strings.NewReader("a\n"), Writer: io.Discard})
 		_, err := f.ReadFrame()
 		assert.Error(t, err)
 	}

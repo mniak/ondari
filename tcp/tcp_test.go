@@ -26,9 +26,9 @@ var protocol = ondari.Options(
 	ondari.WithMux(mux.IDPrefix(4)),
 )
 
-func upper(_ context.Context, request []byte) ([]byte, error) {
+var upper = ondari.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return bytes.ToUpper(request), nil
-}
+})
 
 func startServer(t *testing.T, opts ...tcp.ListenOption) string {
 	t.Helper()
@@ -455,13 +455,13 @@ func TestRequestTimeoutOverTCPUsesDeadlines(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = ondari.Serve(ctx, ln, func(ctx context.Context, r []byte) ([]byte, error) {
+		_ = ondari.Serve(ctx, ln, ondari.HandlerFunc(func(ctx context.Context, r []byte) ([]byte, error) {
 			select {
 			case <-release:
 			case <-ctx.Done():
 			}
 			return r, nil
-		}, ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
+		}), ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
 	}()
 	defer func() {
 		cancel()
@@ -495,6 +495,7 @@ func TestListenerLifecycle(t *testing.T) {
 }
 
 var _ ondari.Acceptor = (*tcp.Listener)(nil)
+var _ ondari.Dialer = (*tcp.Dialer)(nil)
 var _ io.ReadWriteCloser = (net.Conn)(nil)
 
 func TestReconnectAfterTheServerRestarts(t *testing.T) {
@@ -515,7 +516,7 @@ func TestReconnectAfterTheServerRestarts(t *testing.T) {
 	}
 	stop := run(ln)
 
-	c, err := ondari.Dial(context.Background(), tcp.Dialer(address, tcp.WithTimeout(time.Second)), protocol, ondari.WithReconnect(nil))
+	c, err := ondari.Dial(context.Background(), tcp.NewDialer(address, tcp.WithTimeout(time.Second)), protocol, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 	got, err := c.Do(context.Background(), []byte("before"))
@@ -542,7 +543,7 @@ func TestDialerFailure(t *testing.T) {
 	address := raw.Addr().String()
 	raw.Close()
 
-	conn, err := tcp.Dialer(address)(context.Background())
+	conn, err := tcp.NewDialer(address).Dial(context.Background())
 
 	assert.Error(t, err)
 	assert.Nil(t, conn)

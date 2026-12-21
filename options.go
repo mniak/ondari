@@ -17,10 +17,24 @@ import (
 // the request came from.
 type Handler = mux.Handler
 
+// HandlerFunc is a function that implements [Handler]. It is an alias of
+// [mux.HandlerFunc].
+type HandlerFunc = mux.HandlerFunc
+
 // ErrorResponder turns a handler error into a response for the peer. err is
 // the error returned by the handler, after middleware, or [ErrHandlerPanicked]
 // if it panicked. See [WithErrorResponder].
-type ErrorResponder func(ctx context.Context, request []byte, err error) []byte
+type ErrorResponder interface {
+	RespondError(ctx context.Context, request []byte, err error) []byte
+}
+
+// ErrorResponderFunc is a function that implements [ErrorResponder].
+type ErrorResponderFunc func(ctx context.Context, request []byte, err error) []byte
+
+// RespondError calls f(ctx, request, err).
+func (f ErrorResponderFunc) RespondError(ctx context.Context, request []byte, err error) []byte {
+	return f(ctx, request, err)
+}
 
 // Option configures both clients and servers, and can be passed wherever a
 // [ClientOption] or a [ServeOption] is expected.
@@ -69,7 +83,7 @@ func (s *settings) link(channel io.ReadWriteCloser) mux.Link {
 func (s *settings) linkWithLimit(channel io.ReadWriteCloser, maxInFlight int) mux.Link {
 	return mux.Link{
 		Conn:        channel,
-		Framer:      framing.Observe(s.framing, s.observers...)(channel),
+		Framer:      framing.Observe(s.framing, s.observers...).NewFramer(channel),
 		Logger:      s.logger,
 		MaxInFlight: maxInFlight,
 	}

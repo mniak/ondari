@@ -125,7 +125,7 @@ func (r sequentialResponder) Serve(ctx context.Context, handler Handler) error {
 		if err != nil {
 			return serveError(ctx, err)
 		}
-		response, err := handler(ctx, request)
+		response, err := handler.Handle(ctx, request)
 		if err != nil {
 			return fmt.Errorf("mux: handler: %w", err)
 		}

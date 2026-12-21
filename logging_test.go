@@ -61,10 +61,10 @@ func exerciseEverythingThatLogs(t *testing.T, opts ...ondari.Option) {
 		return c, clientEnd
 	}
 
-	c, _ := serveWith(func(context.Context, []byte) ([]byte, error) { return nil, errors.New("handler failed") })
+	c, _ := serveWith(ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { return nil, errors.New("handler failed") }))
 	_, _ = c.Do(context.Background(), []byte("x"))
 
-	c, _ = serveWith(func(context.Context, []byte) ([]byte, error) { panic("boom") })
+	c, _ = serveWith(ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { panic("boom") }))
 	_, _ = c.Do(context.Background(), []byte("x"))
 
 	clientEnd, serverEnd := testchan.Pair()
@@ -75,14 +75,14 @@ func exerciseEverythingThatLogs(t *testing.T, opts ...ondari.Option) {
 		clientOpts = append(clientOpts, o)
 	}
 	serve(t, serverEnd, upper, serveOpts...)
-	raw := framing.LengthPrefix(framing.Uint16BE)(clientEnd)
+	raw := framing.LengthPrefix(framing.Uint16BE).NewFramer(clientEnd)
 	require.NoError(t, raw.WriteFrame([]byte{1}))
 
 	peerEnd, ourEnd := testchan.Pair()
 	ours, err := ondari.NewClient(ourEnd, clientOpts...)
 	require.NoError(t, err)
 	t.Cleanup(func() { ours.Close() })
-	peer := framing.LengthPrefix(framing.Uint16BE)(peerEnd)
+	peer := framing.LengthPrefix(framing.Uint16BE).NewFramer(peerEnd)
 	require.NoError(t, peer.WriteFrame([]byte{9, 9, 9, 9, 'x'}))
 	require.NoError(t, peer.WriteFrame([]byte{1}))
 
@@ -139,7 +139,7 @@ func TestTwoInstancesNeverShareALogger(t *testing.T) {
 
 	for _, h := range []*recordingHandler{first, second} {
 		clientEnd, serverEnd := testchan.Pair()
-		serve(t, serverEnd, failing, ondari.WithLogger(slog.New(h)))
+		serve(t, serverEnd, ondari.HandlerFunc(failing), ondari.WithLogger(slog.New(h)))
 		c, err := ondari.NewClient(clientEnd, ondari.WithRequestTimeout(time.Second))
 		require.NoError(t, err)
 		defer c.Close()

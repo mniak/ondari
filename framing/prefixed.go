@@ -40,7 +40,7 @@ func BufferedReader(r io.Reader) *bufio.Reader {
 // inside one. A size below 1 or a nil inner makes the framer fail every
 // call.
 func Prefixed(size int, inner Factory) Factory {
-	return func(rw io.ReadWriter) Framer {
+	return FactoryFunc(func(rw io.ReadWriter) Framer {
 		if size < 1 {
 			return errFramer{fmt.Errorf("framing: prefix size must be positive, got %d", size)}
 		}
@@ -48,9 +48,9 @@ func Prefixed(size int, inner Factory) Factory {
 			return errFramer{errors.New("framing: prefixed without an inner framing")}
 		}
 		p := &prefixed{size: size, w: rw, r: BufferedReader(rw)}
-		p.inner = inner(prefixedStream{r: p.r, w: &p.buf})
+		p.inner = inner.NewFramer(prefixedStream{r: p.r, w: &p.buf})
 		return p
-	}
+	})
 }
 
 type prefixed struct {

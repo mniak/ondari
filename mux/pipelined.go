@@ -272,7 +272,7 @@ func (r pipelinedResponder) Serve(ctx context.Context, handler Handler) error {
 		go func() {
 			defer wg.Done()
 			defer slots.release()
-			response, err := handler(ctx, request)
+			response, err := handler.Handle(ctx, request)
 			if err != nil {
 				slot <- result{err: fmt.Errorf("mux: handler: %w", err)}
 				return

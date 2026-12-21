@@ -12,12 +12,12 @@ import (
 // and io.ErrUnexpectedEOF when it ends inside one. A size below 1 makes the
 // framer fail every call.
 func Fixed(size int) Factory {
-	return func(rw io.ReadWriter) Framer {
+	return FactoryFunc(func(rw io.ReadWriter) Framer {
 		if size < 1 {
 			return errFramer{fmt.Errorf("framing: fixed frame size must be positive, got %d", size)}
 		}
 		return &fixed{rw: rw, size: size}
-	}
+	})
 }
 
 type fixed struct {

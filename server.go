@@ -77,20 +77,20 @@ func (s *serveSettings) call(h Handler, ctx context.Context, request []byte) (re
 			response, err = nil, ErrHandlerPanicked
 		}
 	}()
-	return h(ctx, request)
+	return h.Handle(ctx, request)
 }
 
 func (s *serveSettings) wrap(h Handler) Handler {
 	chained := Chain(h, s.middleware...)
-	return func(ctx context.Context, request []byte) ([]byte, error) {
+	return HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 		response, err := s.call(chained, ctx, request)
 		if err == nil {
 			return response, nil
 		}
 		if s.errorResponder != nil {
-			return s.errorResponder(ctx, request, err), nil
+			return s.errorResponder.RespondError(ctx, request, err), nil
 		}
 		s.log().Error("handler failed", "error", err)
 		return nil, err
-	}
+	})
 }

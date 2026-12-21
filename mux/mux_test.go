@@ -29,7 +29,7 @@ func links(t *testing.T) (client, server mux.Link) {
 		a.Close()
 		b.Close()
 	})
-	return mux.Link{Conn: a, Framer: lengthPrefixed(a)}, mux.Link{Conn: b, Framer: lengthPrefixed(b)}
+	return mux.Link{Conn: a, Framer: lengthPrefixed.NewFramer(a)}, mux.Link{Conn: b, Framer: lengthPrefixed.NewFramer(b)}
 }
 
 type fixture struct {
@@ -67,9 +67,9 @@ func start(t *testing.T, strategy mux.Strategy, handler mux.Handler) *fixture {
 	return &fixture{requester: requester, server: serverLink, served: served}
 }
 
-func upper(_ context.Context, request []byte) ([]byte, error) {
+var upper = mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return []byte(strings.ToUpper(string(request))), nil
-}
+})
 
 func strategies() map[string]mux.Strategy {
 	return map[string]mux.Strategy{
@@ -99,11 +99,11 @@ func TestRoundTripAllStrategies(t *testing.T) {
 func TestConcurrentRequestsAllStrategies(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, func(_ context.Context, request []byte) ([]byte, error) {
+			f := start(t, strategy, mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 				n, _ := strconv.Atoi(string(request))
 				time.Sleep(time.Duration(n%5) * time.Millisecond)
 				return append([]byte("re:"), request...), nil
-			})
+			}))
 
 			const workers = 100
 			var wg sync.WaitGroup
@@ -133,7 +133,7 @@ func TestConcurrentRequestsAllStrategies(t *testing.T) {
 
 func TestSequentialNeverOverlapsRequests(t *testing.T) {
 	var current, peak atomic.Int32
-	f := start(t, mux.Sequential(), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Sequential(), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		n := current.Add(1)
 		defer current.Add(-1)
 		for {
@@ -144,7 +144,7 @@ func TestSequentialNeverOverlapsRequests(t *testing.T) {
 		}
 		time.Sleep(2 * time.Millisecond)
 		return request, nil
-	})
+	}))
 
 	var wg sync.WaitGroup
 	for range 20 {
@@ -162,12 +162,12 @@ func TestSequentialNeverOverlapsRequests(t *testing.T) {
 
 func TestSequentialTimeoutBreaksTheConnection(t *testing.T) {
 	release := make(chan struct{})
-	f := start(t, mux.Sequential(), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Sequential(), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		if string(request) == "slow" {
 			<-release
 		}
 		return request, nil
-	})
+	}))
 	defer close(release)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -181,12 +181,12 @@ func TestSequentialTimeoutBreaksTheConnection(t *testing.T) {
 
 func TestSequentialCancelWhileWaitingForTurnKeepsTheConnection(t *testing.T) {
 	release := make(chan struct{})
-	f := start(t, mux.Sequential(), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Sequential(), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		if string(request) == "slow" {
 			<-release
 		}
 		return request, nil
-	})
+	}))
 
 	slow := make(chan error, 1)
 	go func() {
@@ -211,10 +211,10 @@ func TestCanceledContextSendsNothing(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
 			var calls atomic.Int32
-			f := start(t, strategy, func(_ context.Context, request []byte) ([]byte, error) {
+			f := start(t, strategy, mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 				calls.Add(1)
 				return request, nil
-			})
+			}))
 
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
@@ -235,9 +235,9 @@ func TestRejectedFramesDoNotBreakTheRequester(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, b := testchan.Pair()
 			t.Cleanup(func() { a.Close(); b.Close() })
-			requester, err := strategy.Requester(mux.Link{Conn: a, Framer: small(a)})
+			requester, err := strategy.Requester(mux.Link{Conn: a, Framer: small.NewFramer(a)})
 			require.NoError(t, err)
-			responder, err := strategy.Responder(mux.Link{Conn: b, Framer: small(b)})
+			responder, err := strategy.Responder(mux.Link{Conn: b, Framer: small.NewFramer(b)})
 			require.NoError(t, err)
 			go responder.Serve(context.Background(), upper)
 
@@ -283,12 +283,12 @@ func TestRemoteCloseFailsRequests(t *testing.T) {
 
 func TestTaggedTimeoutKeepsTheConnectionAndDropsLateResponse(t *testing.T) {
 	release := make(chan struct{})
-	f := start(t, mux.IDPrefix(4), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.IDPrefix(4), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		if string(request) == "slow" {
 			<-release
 		}
 		return request, nil
-	})
+	}))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -309,7 +309,7 @@ func TestTaggedTimeoutKeepsTheConnectionAndDropsLateResponse(t *testing.T) {
 
 func TestTaggedResponsesMayArriveOutOfOrder(t *testing.T) {
 	firstArrived := make(chan struct{})
-	f := start(t, mux.IDPrefix(4), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.IDPrefix(4), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		if string(request) == "first" {
 			close(firstArrived)
 			time.Sleep(100 * time.Millisecond)
@@ -317,7 +317,7 @@ func TestTaggedResponsesMayArriveOutOfOrder(t *testing.T) {
 			<-firstArrived
 		}
 		return request, nil
-	})
+	}))
 
 	firstDone := make(chan string, 1)
 	go func() {
@@ -338,10 +338,10 @@ func TestTaggedResponsesMayArriveOutOfOrder(t *testing.T) {
 
 func TestTaggedRemoteCloseFailsAllPendingRequests(t *testing.T) {
 	block := make(chan struct{})
-	f := start(t, mux.IDPrefix(4), func(ctx context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.IDPrefix(4), mux.HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 		<-block
 		return request, nil
-	})
+	}))
 	defer close(block)
 
 	const pending = 10
@@ -370,10 +370,10 @@ func TestTaggedRemoteCloseFailsAllPendingRequests(t *testing.T) {
 
 func TestTaggedCloseFailsPendingRequests(t *testing.T) {
 	block := make(chan struct{})
-	f := start(t, mux.IDPrefix(4), func(ctx context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.IDPrefix(4), mux.HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 		<-block
 		return request, nil
-	})
+	}))
 	defer close(block)
 
 	errs := make(chan error, 1)
@@ -396,11 +396,11 @@ func TestTaggedCloseFailsPendingRequests(t *testing.T) {
 func TestTaggedRunsHandlersConcurrently(t *testing.T) {
 	var arrived sync.WaitGroup
 	arrived.Add(2)
-	f := start(t, mux.IDPrefix(4), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.IDPrefix(4), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		arrived.Done()
 		arrived.Wait()
 		return request, nil
-	})
+	}))
 
 	var wg sync.WaitGroup
 	for range 2 {
@@ -424,11 +424,11 @@ func TestTaggedRunsHandlersConcurrently(t *testing.T) {
 func TestTaggedRunsOutOfIDs(t *testing.T) {
 	release := make(chan struct{})
 	var started atomic.Int32
-	f := start(t, mux.IDPrefix(1), func(ctx context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.IDPrefix(1), mux.HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 		started.Add(1)
 		<-release
 		return request, nil
-	})
+	}))
 
 	const capacity = 256
 	var wg sync.WaitGroup
@@ -575,7 +575,7 @@ func (suffixTagger) Unwrap(frame []byte) (string, []byte, error) {
 }
 
 func TestCustomTaggerAndIDs(t *testing.T) {
-	f := start(t, mux.Tagged(suffixTagger{}, newDecimalIDs), upper)
+	f := start(t, mux.Tagged(suffixTagger{}, mux.IDFactoryFunc(newDecimalIDs)), upper)
 
 	var wg sync.WaitGroup
 	for i := range 30 {
@@ -598,7 +598,7 @@ func (failingIDs) Release(string)           {}
 func (failingIDs) Abandon(string)           {}
 
 func TestIDAllocatorFailingToCreateIDs(t *testing.T) {
-	f := start(t, mux.Tagged(suffixTagger{}, func() mux.IDs { return failingIDs{} }), upper)
+	f := start(t, mux.Tagged(suffixTagger{}, mux.IDFactoryFunc(func() mux.IDs { return failingIDs{} })), upper)
 	_, err := f.requester.Do(context.Background(), []byte("x"))
 	assert.ErrorContains(t, err, "no ids today")
 	assert.NoError(t, f.requester.Err())
@@ -613,10 +613,10 @@ func (constantIDs) Abandon(string)           {}
 func TestIDAllocatorHandingOutAnIDInUse(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
-	f := start(t, mux.Tagged(suffixTagger{}, func() mux.IDs { return constantIDs{} }), func(_ context.Context, r []byte) ([]byte, error) {
+	f := start(t, mux.Tagged(suffixTagger{}, mux.IDFactoryFunc(func() mux.IDs { return constantIDs{} })), mux.HandlerFunc(func(_ context.Context, r []byte) ([]byte, error) {
 		<-release
 		return r, nil
-	})
+	}))
 	go f.requester.Do(context.Background(), []byte("first"))
 	time.Sleep(20 * time.Millisecond)
 
@@ -638,7 +638,7 @@ func TestHandlerErrorStopsServing(t *testing.T) {
 	boom := errors.New("boom")
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, func(context.Context, []byte) ([]byte, error) { return nil, boom })
+			f := start(t, strategy, mux.HandlerFunc(func(context.Context, []byte) ([]byte, error) { return nil, boom }))
 
 			errs := make(chan error, 1)
 			go func() {
@@ -705,12 +705,12 @@ func TestResponderStopsOnContextCancel(t *testing.T) {
 func TestTaggedHandlerSeesCancellationWhenConnectionEnds(t *testing.T) {
 	seen := make(chan error, 1)
 	started := make(chan struct{})
-	f := start(t, mux.IDPrefix(4), func(ctx context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.IDPrefix(4), mux.HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 		close(started)
 		<-ctx.Done()
 		seen <- ctx.Err()
 		return nil, ctx.Err()
-	})
+	}))
 
 	go f.requester.Do(context.Background(), []byte("x"))
 	<-started
@@ -726,7 +726,7 @@ func TestTaggedHandlerSeesCancellationWhenConnectionEnds(t *testing.T) {
 
 func TestAllocatorFactoryReturningNilFailsOnlyTheRequester(t *testing.T) {
 	clientLink, serverLink := links(t)
-	strategy := mux.Tagged(mux.Prefix(4), func() mux.IDs { return nil })
+	strategy := mux.Tagged(mux.Prefix(4), mux.IDFactoryFunc(func() mux.IDs { return nil }))
 
 	_, err := strategy.Requester(clientLink)
 	assert.Error(t, err)
@@ -793,7 +793,7 @@ func channelLinks(t *testing.T, wrap func(io.ReadWriteCloser) io.ReadWriteCloser
 		a.Close()
 		b.Close()
 	})
-	return mux.Link{Conn: a, Framer: lengthPrefixed(a)}, mux.Link{Conn: b, Framer: lengthPrefixed(b)}
+	return mux.Link{Conn: a, Framer: lengthPrefixed.NewFramer(a)}, mux.Link{Conn: b, Framer: lengthPrefixed.NewFramer(b)}
 }
 
 func startOver(t *testing.T, client, server mux.Link, strategy mux.Strategy, handler mux.Handler) mux.Requester {
@@ -845,10 +845,10 @@ func TestSequentialTimeoutOnChannelsWithoutDeadlines(t *testing.T) {
 			release := make(chan struct{})
 			defer close(release)
 			client, server := channelLinks(t, wrap)
-			requester := startOver(t, client, server, mux.Sequential(), func(_ context.Context, request []byte) ([]byte, error) {
+			requester := startOver(t, client, server, mux.Sequential(), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 				<-release
 				return request, nil
-			})
+			}))
 
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 			defer cancel()
@@ -869,7 +869,7 @@ func TestBlockedWriteIsInterruptedByContext(t *testing.T) {
 			a, b := testchan.Pair()
 			blocking := newBlockingWriteChannel(a)
 			t.Cleanup(func() { blocking.Close(); b.Close() })
-			requester, err := strategy.Requester(mux.Link{Conn: blocking, Framer: lengthPrefixed(blocking)})
+			requester, err := strategy.Requester(mux.Link{Conn: blocking, Framer: lengthPrefixed.NewFramer(blocking)})
 			require.NoError(t, err)
 
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -889,7 +889,7 @@ func TestTaggedCallersWaitingForTheWriterHonorTheirContext(t *testing.T) {
 	a, b := testchan.Pair()
 	blocking := newBlockingWriteChannel(a)
 	t.Cleanup(func() { blocking.Close(); b.Close() })
-	requester, err := mux.IDPrefix(4).Requester(mux.Link{Conn: blocking, Framer: lengthPrefixed(blocking)})
+	requester, err := mux.IDPrefix(4).Requester(mux.Link{Conn: blocking, Framer: lengthPrefixed.NewFramer(blocking)})
 	require.NoError(t, err)
 
 	go requester.Do(context.Background(), []byte("holds the writer"))
@@ -934,13 +934,13 @@ func TestSequentialInterruptsThroughDeadlinesWhenAvailable(t *testing.T) {
 	a, b := testchan.PairWithDeadlines()
 	t.Cleanup(func() { a.Close(); b.Close() })
 	requester := startOver(t,
-		mux.Link{Conn: a, Framer: lengthPrefixed(a)},
-		mux.Link{Conn: b, Framer: lengthPrefixed(b)},
+		mux.Link{Conn: a, Framer: lengthPrefixed.NewFramer(a)},
+		mux.Link{Conn: b, Framer: lengthPrefixed.NewFramer(b)},
 		mux.Sequential(),
-		func(_ context.Context, request []byte) ([]byte, error) {
+		mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 			<-release
 			return request, nil
-		})
+		}))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -960,8 +960,8 @@ func TestDeadlinesAreLeftAloneWhenTheContextDoesNotFire(t *testing.T) {
 	a, b := testchan.PairWithDeadlines()
 	t.Cleanup(func() { a.Close(); b.Close() })
 	requester := startOver(t,
-		mux.Link{Conn: a, Framer: lengthPrefixed(a)},
-		mux.Link{Conn: b, Framer: lengthPrefixed(b)},
+		mux.Link{Conn: a, Framer: lengthPrefixed.NewFramer(a)},
+		mux.Link{Conn: b, Framer: lengthPrefixed.NewFramer(b)},
 		mux.Sequential(), upper)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -979,7 +979,7 @@ func TestDeadlinesAreLeftAloneWhenTheContextDoesNotFire(t *testing.T) {
 
 func TestQuarantinedIDsAreNotReusedUntilTheirResponseArrives(t *testing.T) {
 	release := make(chan struct{})
-	f := start(t, mux.Tagged(mux.Prefix(1), mux.Quarantine(mux.SequentialIDs(1), time.Hour)), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Tagged(mux.Prefix(1), mux.Quarantine(mux.SequentialIDs(1), time.Hour)), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		switch string(request) {
 		case "A":
 			<-release
@@ -989,7 +989,7 @@ func TestQuarantinedIDsAreNotReusedUntilTheirResponseArrives(t *testing.T) {
 			return []byte("answer for B"), nil
 		}
 		return request, nil
-	})
+	}))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()

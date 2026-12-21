@@ -50,17 +50,27 @@
 // [Acceptor] hands over, such as a [*github.com/mniak/ondari/channel.Listener]
 // or a [*github.com/mniak/ondari/tcp.Listener]:
 //
-//	handler := func(ctx context.Context, request []byte) ([]byte, error) {
+//	handler := ondari.HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 //		return bytes.ToUpper(request), nil
-//	}
+//	})
 //	err := ondari.Serve(ctx, listener, handler, protocol)
 //
 // Typed handlers are built with [github.com/mniak/ondari/codec.Handler].
 //
+// # Interfaces and functions
+//
+// Every extension point is an interface with a single method, paired with a
+// function type that implements it, as [net/http.Handler] is paired with
+// [net/http.HandlerFunc]: [Handler] and [HandlerFunc], [Middleware] and
+// [MiddlewareFunc], [ErrorResponder] and [ErrorResponderFunc], [Dialer] and
+// [DialerFunc], [Backoff] and [BackoffFunc]. The subpackages follow the same
+// rule. Types with state implement the interface, and a converted function is
+// enough for anything else.
+//
 // # Middleware and forwarding
 //
 // A [Middleware] wraps a [Handler]. The same middleware works on both sides,
-// because [Client.Do] has the shape of a handler. [WithMiddleware] installs
+// because a client wraps its requests like a handler. [WithMiddleware] installs
 // middleware, [Chain] applies it by hand, and [Timeout] and [Log] are provided.
 // [Forward] turns any [Doer], such as a [*Client], into a handler, which makes
 // a proxy a server whose handler forwards to a client.

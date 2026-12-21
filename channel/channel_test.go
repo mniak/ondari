@@ -115,7 +115,7 @@ func TestTraceReportsTraffic(t *testing.T) {
 	a, b := channel.Pipe()
 	defer b.Close()
 	var rec recorder
-	traced := channel.Trace(a, rec.record)
+	traced := channel.Trace(a, channel.TracerFunc(rec.record))
 
 	_, err := traced.Write([]byte("out"))
 	require.NoError(t, err)
@@ -138,7 +138,7 @@ func TestTraceReportsTraffic(t *testing.T) {
 func TestTraceReportsErrors(t *testing.T) {
 	a, b := channel.Pipe()
 	var rec recorder
-	traced := channel.Trace(a, rec.record)
+	traced := channel.Trace(a, channel.TracerFunc(rec.record))
 	b.Close()
 
 	_, err := traced.Read(make([]byte, 1))
@@ -151,7 +151,7 @@ func TestTraceReportsErrors(t *testing.T) {
 func TestTraceKeepsDeadlines(t *testing.T) {
 	a, b := channel.Pipe()
 	defer b.Close()
-	traced := channel.Trace(a, func(channel.Event) {})
+	traced := channel.Trace(a, channel.TracerFunc(func(channel.Event) {}))
 
 	require.NoError(t, traced.SetReadDeadline(time.Now().Add(20*time.Millisecond)))
 	_, err := traced.Read(make([]byte, 1))
@@ -162,7 +162,7 @@ func TestTraceKeepsDeadlines(t *testing.T) {
 	plain := channel.Trace(struct {
 		io.Reader
 		io.WriteCloser
-	}{r, w}, func(channel.Event) {})
+	}{r, w}, channel.TracerFunc(func(channel.Event) {}))
 	assert.ErrorIs(t, plain.SetDeadline(time.Now()), channel.ErrNoDeadline)
 	assert.ErrorIs(t, plain.SetReadDeadline(time.Now()), channel.ErrNoDeadline)
 	assert.ErrorIs(t, plain.SetWriteDeadline(time.Now()), channel.ErrNoDeadline)

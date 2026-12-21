@@ -22,9 +22,9 @@ func Raw(bufferSize int) Factory {
 	if bufferSize <= 0 {
 		bufferSize = DefaultRawBufferSize
 	}
-	return func(rw io.ReadWriter) Framer {
+	return FactoryFunc(func(rw io.ReadWriter) Framer {
 		return &raw{rw: rw, buf: make([]byte, bufferSize)}
-	}
+	})
 }
 
 type raw struct {

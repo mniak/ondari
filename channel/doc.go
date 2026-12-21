@@ -13,7 +13,7 @@
 //
 //	ln := channel.Listen()
 //	go ondari.Serve(ctx, ln, handler, protocol)
-//	client, err := ondari.Dial(ctx, ln.Dial, protocol)
+//	client, err := ondari.Dial(ctx, ln, protocol)
 //
 // # Tracing
 //
@@ -28,7 +28,7 @@
 // [End] and [Listener] are safe for concurrent use. Read and Write may run
 // at the same time, and Close unblocks a pending Read or Accept, which is
 // what ondari expects of channels and acceptors. A [Traced] channel is as
-// safe as the channel it wraps and the function it reports to.
+// safe as the channel it wraps and the tracer it reports to.
 //
 // # Errors
 //

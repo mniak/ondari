@@ -17,11 +17,11 @@ func connect(strategy mux.Strategy, handler mux.Handler) (mux.Requester, func())
 	clientEnd, serverEnd := channel.Pipe()
 	frames := framing.LengthPrefix(framing.Uint16BE)
 
-	responder, err := strategy.Responder(mux.Link{Conn: serverEnd, Framer: frames(serverEnd)})
+	responder, err := strategy.Responder(mux.Link{Conn: serverEnd, Framer: frames.NewFramer(serverEnd)})
 	if err != nil {
 		panic(err)
 	}
-	requester, err := strategy.Requester(mux.Link{Conn: clientEnd, Framer: frames(clientEnd)})
+	requester, err := strategy.Requester(mux.Link{Conn: clientEnd, Framer: frames.NewFramer(clientEnd)})
 	if err != nil {
 		panic(err)
 	}
@@ -38,9 +38,9 @@ func connect(strategy mux.Strategy, handler mux.Handler) (mux.Requester, func())
 	}
 }
 
-func echoUpper(_ context.Context, request []byte) ([]byte, error) {
+var echoUpper = mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 	return bytes.ToUpper(request), nil
-}
+})
 
 func ExampleSequential() {
 	requester, stop := connect(mux.Sequential(), echoUpper)
@@ -90,7 +90,7 @@ func ExampleIDPrefix() {
 		}
 		return bytes.ToUpper(request), nil
 	}
-	requester, stop := connect(mux.IDPrefix(4), handler)
+	requester, stop := connect(mux.IDPrefix(4), mux.HandlerFunc(handler))
 	defer stop()
 
 	order := make(chan string, 2)
@@ -146,7 +146,7 @@ func ExamplePrefix() {
 }
 
 func ExampleSequentialIDs() {
-	ids := mux.SequentialIDs(1)()
+	ids := mux.SequentialIDs(1).NewIDs()
 
 	first, _ := ids.Acquire()
 	second, _ := ids.Acquire()

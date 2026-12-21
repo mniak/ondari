@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding"
 	"fmt"
+
+	"github.com/mniak/ondari/mux"
 )
 
 // Codec converts values of type T to bytes and back. Marshal encodes a
@@ -124,7 +126,7 @@ func (c *Client[Req, Resp]) Do(ctx context.Context, req Req) (Resp, error) {
 	return resp, nil
 }
 
-// Handler adapts a typed function to a handler of payloads, the shape
+// Handler adapts a typed function to a [mux.Handler] of payloads, as
 // expected by ondari.Serve and ondari.ServeConn. The returned handler
 // decodes the payload with request, calls fn and encodes its result with
 // response.
@@ -134,7 +136,7 @@ func (c *Client[Req, Resp]) Do(ctx context.Context, req Req) (Resp, error) {
 // unchanged. If encoding fails, the error is returned wrapped as "codec:
 // marshal response". The returned handler is safe for concurrent use if fn
 // and the codecs are.
-func Handler[Req, Resp any](request Codec[Req], response Codec[Resp], fn func(ctx context.Context, req Req) (Resp, error)) func(ctx context.Context, payload []byte) ([]byte, error) {
+func Handler[Req, Resp any](request Codec[Req], response Codec[Resp], fn func(ctx context.Context, req Req) (Resp, error)) mux.HandlerFunc {
 	return func(ctx context.Context, payload []byte) ([]byte, error) {
 		req, err := request.Unmarshal(payload)
 		if err != nil {

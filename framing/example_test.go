@@ -11,7 +11,7 @@ import (
 
 func ExampleLengthPrefix() {
 	var channel bytes.Buffer
-	f := framing.LengthPrefix(framing.Uint16BE)(&channel)
+	f := framing.LengthPrefix(framing.Uint16BE).NewFramer(&channel)
 
 	_ = f.WriteFrame([]byte("hello"))
 	fmt.Printf("% x\n", channel.Bytes())
@@ -25,7 +25,7 @@ func ExampleLengthPrefix() {
 
 func ExampleEnclosed() {
 	var channel bytes.Buffer
-	f := framing.Enclosed(framing.Byte('<'), framing.Byte('>'))(&channel)
+	f := framing.Enclosed(framing.Byte('<'), framing.Byte('>')).NewFramer(&channel)
 
 	channel.WriteString("noise")
 	_ = f.WriteFrame([]byte("hello"))
@@ -40,7 +40,7 @@ func ExampleEnclosed() {
 
 func ExampleEnclosed_keepDelimiters() {
 	var channel bytes.Buffer
-	f := framing.Enclosed(framing.Byte('<'), framing.Byte('>'), framing.KeepDelimiters())(&channel)
+	f := framing.Enclosed(framing.Byte('<'), framing.Byte('>'), framing.KeepDelimiters()).NewFramer(&channel)
 
 	err := f.WriteFrame([]byte("hello"))
 	fmt.Println(errors.Is(err, framing.ErrMissingDelimiters))
@@ -55,7 +55,7 @@ func ExampleEnclosed_keepDelimiters() {
 
 func ExampleTerminated() {
 	var channel bytes.Buffer
-	f := framing.Terminated(framing.String("\r\n"))(&channel)
+	f := framing.Terminated(framing.String("\r\n")).NewFramer(&channel)
 
 	_ = f.WriteFrame([]byte("first"))
 	_ = f.WriteFrame([]byte("second"))
@@ -73,7 +73,7 @@ func ExampleTerminated() {
 
 func ExampleTerminated_rejected() {
 	var channel bytes.Buffer
-	f := framing.Terminated(framing.Byte('\n'), framing.MaxSize(4))(&channel)
+	f := framing.Terminated(framing.Byte('\n'), framing.MaxSize(4)).NewFramer(&channel)
 
 	err := f.WriteFrame([]byte("a\nb"))
 	fmt.Println(errors.Is(err, framing.ErrRejected), errors.Is(err, framing.ErrDelimiterInPayload))
@@ -90,7 +90,7 @@ func ExampleTerminated_rejected() {
 
 func ExampleFixed() {
 	var channel bytes.Buffer
-	f := framing.Fixed(4)(&channel)
+	f := framing.Fixed(4).NewFramer(&channel)
 
 	_ = f.WriteFrame([]byte("abcd"))
 	err := f.WriteFrame([]byte("abc"))
@@ -105,7 +105,7 @@ func ExampleFixed() {
 
 func ExampleRaw() {
 	var channel bytes.Buffer
-	f := framing.Raw(0)(&channel)
+	f := framing.Raw(0).NewFramer(&channel)
 
 	_ = f.WriteFrame([]byte("hello"))
 	frame, _ := f.ReadFrame()
@@ -116,7 +116,7 @@ func ExampleRaw() {
 
 func ExamplePrefixed() {
 	var channel bytes.Buffer
-	f := framing.Prefixed(2, framing.Enclosed(framing.Byte('<'), framing.Byte('>')))(&channel)
+	f := framing.Prefixed(2, framing.Enclosed(framing.Byte('<'), framing.Byte('>'))).NewFramer(&channel)
 
 	_ = f.WriteFrame([]byte("01hello"))
 	fmt.Printf("%s\n", channel.String())
@@ -130,7 +130,7 @@ func ExamplePrefixed() {
 
 func ExampleObserve() {
 	var channel bytes.Buffer
-	f := framing.Observe(framing.LengthPrefix(framing.Uint8), framing.Dump(os.Stdout))(&channel)
+	f := framing.Observe(framing.LengthPrefix(framing.Uint8), framing.Dump(os.Stdout)).NewFramer(&channel)
 
 	_ = f.WriteFrame([]byte("hi"))
 	_, _ = f.ReadFrame()

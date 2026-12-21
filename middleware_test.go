@@ -20,15 +20,15 @@ import (
 )
 
 func tag(name string, calls *[]string, mu *sync.Mutex) ondari.Middleware {
-	return func(next ondari.Handler) ondari.Handler {
-		return func(ctx context.Context, request []byte) ([]byte, error) {
+	return ondari.MiddlewareFunc(func(next ondari.Handler) ondari.Handler {
+		return ondari.HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
 			mu.Lock()
 			*calls = append(*calls, name)
 			mu.Unlock()
-			response, err := next(ctx, append(request, name...))
+			response, err := next.Handle(ctx, append(request, name...))
 			return append(response, name...), err
-		}
-	}
+		})
+	})
 }
 
 func TestChainRunsMiddlewareInOrder(t *testing.T) {
@@ -36,12 +36,12 @@ func TestChainRunsMiddlewareInOrder(t *testing.T) {
 	var mu sync.Mutex
 	h := ondari.Chain(upper, tag("a", &calls, &mu), nil, tag("b", &calls, &mu))
 
-	got, err := h(context.Background(), []byte("x"))
+	got, err := h.Handle(context.Background(), []byte("x"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "XABba", string(got))
 	assert.Equal(t, []string{"a", "b"}, calls)
-	same, err := ondari.Chain(upper)(context.Background(), []byte("x"))
+	same, err := ondari.Chain(upper).Handle(context.Background(), []byte("x"))
 	require.NoError(t, err)
 	assert.Equal(t, "X", string(same))
 }
@@ -67,19 +67,19 @@ func TestServerMiddlewareSeesErrorsBeforeTheErrorResponder(t *testing.T) {
 	var seen error
 	var mu sync.Mutex
 	spy := func(next ondari.Handler) ondari.Handler {
-		return func(ctx context.Context, request []byte) ([]byte, error) {
-			response, err := next(ctx, request)
+		return ondari.HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
+			response, err := next.Handle(ctx, request)
 			mu.Lock()
 			seen = err
 			mu.Unlock()
 			return response, err
-		}
+		})
 	}
 	clientEnd, serverEnd := channel.Pipe()
-	serve(t, serverEnd, func(context.Context, []byte) ([]byte, error) { return nil, errors.New("nope") },
+	serve(t, serverEnd, ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { return nil, errors.New("nope") }),
 		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMiddleware(spy),
-		ondari.WithErrorResponder(func(_ context.Context, _ []byte, err error) []byte { return []byte("ERR " + err.Error()) }),
+		ondari.WithMiddleware(ondari.MiddlewareFunc(spy)),
+		ondari.WithErrorResponder(ondari.ErrorResponderFunc(func(_ context.Context, _ []byte, err error) []byte { return []byte("ERR " + err.Error()) })),
 	)
 	client, err := ondari.NewClient(clientEnd, ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
 	require.NoError(t, err)
@@ -96,13 +96,13 @@ func TestServerMiddlewareSeesErrorsBeforeTheErrorResponder(t *testing.T) {
 
 func TestPanickingMiddlewareIsRecovered(t *testing.T) {
 	boom := func(ondari.Handler) ondari.Handler {
-		return func(context.Context, []byte) ([]byte, error) { panic("boom") }
+		return ondari.HandlerFunc(func(context.Context, []byte) ([]byte, error) { panic("boom") })
 	}
 	clientEnd, serverEnd := channel.Pipe()
 	serve(t, serverEnd, upper,
 		ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)),
-		ondari.WithMiddleware(boom),
-		ondari.WithErrorResponder(func(_ context.Context, _ []byte, err error) []byte { return []byte(err.Error()) }),
+		ondari.WithMiddleware(ondari.MiddlewareFunc(boom)),
+		ondari.WithErrorResponder(ondari.ErrorResponderFunc(func(_ context.Context, _ []byte, err error) []byte { return []byte(err.Error()) })),
 	)
 	client, err := ondari.NewClient(clientEnd, ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE)))
 	require.NoError(t, err)
@@ -120,11 +120,11 @@ func TestTimeoutMiddleware(t *testing.T) {
 		return nil, ctx.Err()
 	}
 	start := time.Now()
-	_, err := ondari.Timeout(20*time.Millisecond)(slow)(context.Background(), nil)
+	_, err := ondari.Timeout(20*time.Millisecond).Wrap(ondari.HandlerFunc(slow)).Handle(context.Background(), nil)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), 2*time.Second)
 
-	got, err := ondari.Timeout(0)(upper)(context.Background(), []byte("x"))
+	got, err := ondari.Timeout(0).Wrap(upper).Handle(context.Background(), []byte("x"))
 	require.NoError(t, err)
 	assert.Equal(t, "X", string(got))
 }
@@ -134,9 +134,9 @@ func TestLogMiddleware(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	failing := func(context.Context, []byte) ([]byte, error) { return nil, errors.New("bad") }
 
-	_, err := ondari.Log(logger, slog.LevelDebug)(upper)(context.Background(), []byte("abc"))
+	_, err := ondari.Log(logger, slog.LevelDebug).Wrap(upper).Handle(context.Background(), []byte("abc"))
 	require.NoError(t, err)
-	_, err = ondari.Log(logger, slog.LevelDebug)(failing)(context.Background(), []byte("abc"))
+	_, err = ondari.Log(logger, slog.LevelDebug).Wrap(ondari.HandlerFunc(failing)).Handle(context.Background(), []byte("abc"))
 	require.Error(t, err)
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -151,7 +151,7 @@ func TestLogMiddleware(t *testing.T) {
 	assert.Equal(t, "bad", failed["error"])
 	assert.NotContains(t, out.String(), "abc")
 
-	got, err := ondari.Log(nil, slog.LevelInfo)(upper)(context.Background(), []byte("x"))
+	got, err := ondari.Log(nil, slog.LevelInfo).Wrap(upper).Handle(context.Background(), []byte("x"))
 	require.NoError(t, err)
 	assert.Equal(t, "X", string(got))
 }
@@ -224,14 +224,14 @@ func TestForwardPassesTheCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 
-	_, err := ondari.Forward(upstream)(ctx, []byte("x"))
+	_, err := ondari.Forward(upstream).Handle(ctx, []byte("x"))
 
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.ErrorIs(t, <-seen, context.DeadlineExceeded)
 }
 
 func TestForwardToNothing(t *testing.T) {
-	_, err := ondari.Forward(nil)(context.Background(), []byte("x"))
+	_, err := ondari.Forward(nil).Handle(context.Background(), []byte("x"))
 	assert.ErrorIs(t, err, ondari.ErrNoUpstream)
 }
 
@@ -240,3 +240,4 @@ type doerFunc func(context.Context, []byte) ([]byte, error)
 func (f doerFunc) Do(ctx context.Context, request []byte) ([]byte, error) { return f(ctx, request) }
 
 var _ ondari.Doer = (*ondari.Client)(nil)
+var _ ondari.Dialer = (*channel.Listener)(nil)

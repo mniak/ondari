@@ -50,8 +50,8 @@ func (l *Listener) Accept() (io.ReadWriteCloser, error) {
 // [ErrListenerClosed] if the listener is or becomes closed, and ctx.Err()
 // if ctx ends first; in both cases no connection is made.
 //
-// Dial has the shape of ondari.Dialer, so l.Dial can be passed to
-// ondari.Dial directly.
+// With this method, a Listener implements ondari.Dialer, so l can be passed
+// to ondari.Dial directly.
 func (l *Listener) Dial(ctx context.Context) (io.ReadWriteCloser, error) {
 	client, server := Pipe()
 	select {

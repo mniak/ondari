@@ -32,10 +32,18 @@ type Framer interface {
 	WriteFrame(frame []byte) error
 }
 
-// Factory creates a [Framer] for a channel. It is called once per channel.
-// When the configuration is invalid, the returned Framer fails every call
-// with the configuration error.
-type Factory func(rw io.ReadWriter) Framer
+// Factory creates a [Framer] for a channel. NewFramer is called once per
+// channel. When the configuration is invalid, the returned Framer fails every
+// call with the configuration error.
+type Factory interface {
+	NewFramer(rw io.ReadWriter) Framer
+}
+
+// FactoryFunc is a function that implements [Factory].
+type FactoryFunc func(rw io.ReadWriter) Framer
+
+// NewFramer calls f(rw).
+func (f FactoryFunc) NewFramer(rw io.ReadWriter) Framer { return f(rw) }
 
 type locks struct {
 	reading sync.Mutex

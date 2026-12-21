@@ -40,6 +40,33 @@ typed := codec.NewClient(client, codec.Binary[Request](), codec.Binary[Response]
 handler := codec.Handler(codec.Binary[Request](), codec.Binary[Response](), serveRequest)
 ```
 
+## Interfaces and functions
+
+Every extension point is an interface with a single method, and each one has a
+function type that implements it, the same way `http.Handler` has
+`http.HandlerFunc`. A type with state implements the interface; a quick
+implementation is just a converted function:
+
+| Interface | Method | Function type |
+|-----------|--------|---------------|
+| `ondari.Handler` (`mux.Handler`) | `Handle(ctx, request) ([]byte, error)` | `HandlerFunc` |
+| `ondari.Middleware` | `Wrap(next Handler) Handler` | `MiddlewareFunc` |
+| `ondari.ErrorResponder` | `RespondError(ctx, request, err) []byte` | `ErrorResponderFunc` |
+| `ondari.Dialer` | `Dial(ctx) (io.ReadWriteCloser, error)` | `DialerFunc` |
+| `ondari.Backoff` | `Delay(failures int) time.Duration` | `BackoffFunc` |
+| `framing.Factory` | `NewFramer(rw io.ReadWriter) Framer` | `FactoryFunc` |
+| `framing.Observer` | `Observe(dir, frame)` | `ObserverFunc` |
+| `mux.IDFactory` | `NewIDs() IDs` | `IDFactoryFunc` |
+| `channel.Tracer` | `Trace(event)` | `TracerFunc` |
+
+```go
+handler := ondari.HandlerFunc(func(ctx context.Context, request []byte) ([]byte, error) {
+    return bytes.ToUpper(request), nil
+})
+```
+
+Options stay functions: they only make sense inside the package that defines them.
+
 ## How the layers stack
 
 Every layer wraps what the layer above produced and unwraps the same thing on the
@@ -209,7 +236,7 @@ A client built with `NewClient` lives as long as its channel. To reconnect, give
 the client a way to open channels and ask for it explicitly:
 
 ```go
-client, err := ondari.Dial(ctx, tcp.Dialer("server.example:1500"), protocol,
+client, err := ondari.Dial(ctx, tcp.NewDialer("server.example:1500"), protocol,
     ondari.WithReconnect(ondari.ExponentialBackoff(100*time.Millisecond, 10*time.Second)),
 )
 ```
@@ -228,8 +255,9 @@ client, err := ondari.Dial(ctx, tcp.Dialer("server.example:1500"), protocol,
   it reconnects. With id-tagged muxes the read loop notices first.
 - `WithReconnect` on `NewClient` fails with `ErrNeedsDialer`.
 
-A `ondari.Dialer` is `func(ctx) (io.ReadWriteCloser, error)`; `tcp.Dialer` and
-`(*channel.Listener).Dial` both fit.
+An `ondari.Dialer` has a `Dial(ctx) (io.ReadWriteCloser, error)` method;
+`*tcp.Dialer` and `*channel.Listener` both implement it, and `ondari.DialerFunc`
+turns a function into one.
 
 ## Idle timeout
 
@@ -245,8 +273,8 @@ off by default.
 
 ## Middleware and forwarding
 
-A `Middleware` wraps a `Handler`. The same middleware works on both sides, because
-`Client.Do` has the shape of a handler:
+A `Middleware` wraps a `Handler`. The same middleware works on both sides, because a
+client is wrapped like a handler:
 
 ```go
 ondari.WithMiddleware(
@@ -265,7 +293,7 @@ handler. A proxy is a server whose handler forwards to a client, and the two sid
 need not speak the same protocol:
 
 ```go
-upstream, err := ondari.Dial(ctx, tcp.Dialer(backend), backendProtocol, ondari.WithReconnect(nil))
+upstream, err := ondari.Dial(ctx, tcp.NewDialer(backend), backendProtocol, ondari.WithReconnect(nil))
 err = ondari.Serve(ctx, listener, ondari.Forward(upstream), frontProtocol,
     ondari.WithErrorResponder(failureResponse),
 )
@@ -283,9 +311,9 @@ The `channel` package holds utilities that work with any channel:
 |----------|-------|
 | `Pipe()` | two connected in-memory ends, with read deadlines, so cancellation works as on a socket |
 | `Listen()` | an in-memory `*Listener`: an `Acceptor` for `Serve`, and `Dial` for clients |
-| `Trace(rw, fn)` | a channel that reports every read, write and close to `fn`, keeping the deadlines of `rw` |
-| `TraceTo(w)` | an `fn` that writes each event as hex and quoted text |
-| `TraceToLogger(logger, level)` | an `fn` that logs each event; `channel.Event` is a `slog.LogValuer` |
+| `Trace(rw, tracer)` | a channel that reports every read, write and close to a `Tracer`, keeping the deadlines of `rw` |
+| `TraceTo(w)` | a `Tracer` that writes each event as hex and quoted text |
+| `TraceToLogger(logger, level)` | a `Tracer` that logs each event; `channel.Event` is a `slog.LogValuer` |
 
 Tracing sees the raw bytes, before any framing, which helps when frames never
 form. Observers (below) see whole frames instead.
@@ -327,7 +355,7 @@ Client TLS options:
 | `InspectServerCertificate(fn)` | call `fn` with the certificates the server presented, the name they were checked against and the verification error, on every handshake |
 | `MinVersion(v)` | lowest TLS version accepted; TLS 1.2 by default |
 
-`tcp.Dialer(address, options...)` returns the same dial as a `ondari.Dialer`.
+`tcp.NewDialer(address, options...)` returns a `*tcp.Dialer`, which implements `ondari.Dialer`.
 
 Server TLS options are `Certificate`, `CertificatePEM` and `CertificateFiles` for
 the server identity, `ClientCAsPEM` and `ClientCAsFiles` to verify client

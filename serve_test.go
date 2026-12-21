@@ -163,13 +163,13 @@ func TestServeWaitsForHandlersThatObserveCancellation(t *testing.T) {
 	acceptor := newMemAcceptor()
 	started := make(chan struct{})
 	var finished atomic.Bool
-	cancel, done := startServe(t, acceptor, func(ctx context.Context, _ []byte) ([]byte, error) {
+	cancel, done := startServe(t, acceptor, ondari.HandlerFunc(func(ctx context.Context, _ []byte) ([]byte, error) {
 		close(started)
 		<-ctx.Done()
 		time.Sleep(20 * time.Millisecond)
 		finished.Store(true)
 		return nil, ctx.Err()
-	}, ondari.WithMux(mux.IDPrefix(4)))
+	}), ondari.WithMux(mux.IDPrefix(4)))
 
 	c, err := ondari.NewClient(acceptor.connect(t), ondari.WithMux(mux.IDPrefix(4)))
 	require.NoError(t, err)

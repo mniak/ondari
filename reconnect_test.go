@@ -47,7 +47,7 @@ func newDialer(t *testing.T, handler ondari.Handler, opts ...ondari.ServeOption)
 	return d
 }
 
-func (d *dialer) dial(ctx context.Context) (io.ReadWriteCloser, error) {
+func (d *dialer) Dial(ctx context.Context) (io.ReadWriteCloser, error) {
 	d.dials.Add(1)
 	if d.fail.Load() {
 		return nil, errors.New("unreachable")
@@ -56,11 +56,11 @@ func (d *dialer) dial(ctx context.Context) (io.ReadWriteCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	traced := channel.Trace(conn, func(e channel.Event) {
+	traced := channel.Trace(conn, channel.TracerFunc(func(e channel.Event) {
 		if e.Direction == channel.Closed {
 			d.closed <- struct{}{}
 		}
-	})
+	}))
 	d.mu.Lock()
 	d.conns = append(d.conns, conn)
 	d.mu.Unlock()
@@ -95,24 +95,24 @@ func TestDialFailures(t *testing.T) {
 	_, err := ondari.Dial(context.Background(), nil)
 	assert.Error(t, err)
 
-	_, err = ondari.Dial(context.Background(), func(context.Context) (io.ReadWriteCloser, error) {
+	_, err = ondari.Dial(context.Background(), ondari.DialerFunc(func(context.Context) (io.ReadWriteCloser, error) {
 		return nil, errors.New("unreachable")
-	}, ondari.WithReconnect(nil))
+	}), ondari.WithReconnect(nil))
 	assert.EqualError(t, err, "unreachable")
 
-	_, err = ondari.Dial(context.Background(), func(context.Context) (io.ReadWriteCloser, error) { return nil, nil })
+	_, err = ondari.Dial(context.Background(), ondari.DialerFunc(func(context.Context) (io.ReadWriteCloser, error) { return nil, nil }))
 	assert.Error(t, err)
 
-	_, err = ondari.Dial(context.Background(), func(context.Context) (io.ReadWriteCloser, error) {
+	_, err = ondari.Dial(context.Background(), ondari.DialerFunc(func(context.Context) (io.ReadWriteCloser, error) {
 		a, _ := channel.Pipe()
 		return a, nil
-	}, ondari.WithMux(nil))
+	}), ondari.WithMux(nil))
 	assert.Error(t, err)
 }
 
 func TestDialWithoutReconnectStaysBroken(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged)
+	c, err := ondari.Dial(context.Background(), d, tagged)
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -127,7 +127,7 @@ func TestDialWithoutReconnectStaysBroken(t *testing.T) {
 
 func TestReconnectAfterADrop(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -143,7 +143,7 @@ func TestReconnectAfterADrop(t *testing.T) {
 
 func TestReconnectDialsOnceForManyRequests(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 	d.drop(t)
@@ -170,7 +170,7 @@ func TestReconnectNeverRepeatsARequestThatMayHaveBeenSent(t *testing.T) {
 		dials.Add(1)
 		client, server := channel.Pipe()
 		go func() {
-			framer := framing.LengthPrefix(framing.Uint16BE)(server)
+			framer := framing.LengthPrefix(framing.Uint16BE).NewFramer(server)
 			if _, err := framer.ReadFrame(); err == nil {
 				received.Add(1)
 			}
@@ -178,7 +178,7 @@ func TestReconnectNeverRepeatsARequestThatMayHaveBeenSent(t *testing.T) {
 		}()
 		return client, nil
 	}
-	c, err := ondari.Dial(context.Background(), dial, tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Dial(context.Background(), ondari.DialerFunc(dial), tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -192,7 +192,7 @@ func TestReconnectNeverRepeatsARequestThatMayHaveBeenSent(t *testing.T) {
 func TestReconnectWithSequentialMux(t *testing.T) {
 	protocol := ondari.WithFraming(framing.LengthPrefix(framing.Uint16BE))
 	d := newDialer(t, upper, protocol)
-	c, err := ondari.Dial(context.Background(), d.dial, protocol, ondari.WithReconnect(nil))
+	c, err := ondari.Dial(context.Background(), d, protocol, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -211,7 +211,7 @@ func TestReconnectWithSequentialMux(t *testing.T) {
 
 func TestReconnectBackoff(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged, ondari.WithReconnect(ondari.ConstantBackoff(150*time.Millisecond)))
+	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(ondari.ConstantBackoff(150*time.Millisecond)))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -237,7 +237,7 @@ func TestReconnectBackoff(t *testing.T) {
 
 func TestReconnectWithoutBackoffRetriesEveryRequest(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -252,7 +252,7 @@ func TestReconnectWithoutBackoffRetriesEveryRequest(t *testing.T) {
 
 func TestReconnectingClientClose(t *testing.T) {
 	d := newDialer(t, upper, tagged)
-	c, err := ondari.Dial(context.Background(), d.dial, tagged, ondari.WithReconnect(nil))
+	c, err := ondari.Dial(context.Background(), d, tagged, ondari.WithReconnect(nil))
 	require.NoError(t, err)
 
 	require.NoError(t, c.Close())
@@ -281,7 +281,7 @@ func TestReconnectHonoursTheContextWhileDialing(t *testing.T) {
 		}
 		return nil, ctx.Err()
 	}
-	c, err := ondari.Dial(context.Background(), dial, tagged, ondari.WithReconnect(ondari.ConstantBackoff(time.Hour)))
+	c, err := ondari.Dial(context.Background(), ondari.DialerFunc(dial), tagged, ondari.WithReconnect(ondari.ConstantBackoff(time.Hour)))
 	require.NoError(t, err)
 	defer c.Close()
 
@@ -302,13 +302,13 @@ func TestReconnectHonoursTheContextWhileDialing(t *testing.T) {
 }
 
 func TestBackoffs(t *testing.T) {
-	assert.Equal(t, time.Second, ondari.ConstantBackoff(time.Second)(7))
+	assert.Equal(t, time.Second, ondari.ConstantBackoff(time.Second).Delay(7))
 
 	exp := ondari.ExponentialBackoff(100*time.Millisecond, time.Second)
-	assert.Equal(t, 100*time.Millisecond, exp(1))
-	assert.Equal(t, 200*time.Millisecond, exp(2))
-	assert.Equal(t, 400*time.Millisecond, exp(3))
-	assert.Equal(t, 800*time.Millisecond, exp(4))
-	assert.Equal(t, time.Second, exp(5))
-	assert.Equal(t, time.Second, exp(1000))
+	assert.Equal(t, 100*time.Millisecond, exp.Delay(1))
+	assert.Equal(t, 200*time.Millisecond, exp.Delay(2))
+	assert.Equal(t, 400*time.Millisecond, exp.Delay(3))
+	assert.Equal(t, 800*time.Millisecond, exp.Delay(4))
+	assert.Equal(t, time.Second, exp.Delay(5))
+	assert.Equal(t, time.Second, exp.Delay(1000))
 }

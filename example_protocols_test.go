@@ -45,7 +45,7 @@ func run(protocol ondari.Option, request *message) *message {
 	defer cancel()
 	clientEnd, serverEnd := testchan.Pair()
 
-	go ondari.ServeConn(ctx, serverEnd, codec.Handler(messages, messages, reverse), protocol)
+	go ondari.ServeConn(ctx, serverEnd, ondari.HandlerFunc(codec.Handler(messages, messages, reverse)), protocol)
 
 	conn, err := ondari.NewClient(clientEnd, protocol)
 	if err != nil {

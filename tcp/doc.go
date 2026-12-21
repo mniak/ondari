@@ -1,7 +1,7 @@
 // Package tcp opens channels over TCP, with or without TLS.
 //
-// [Dial] returns a net.Conn ready for ondari.NewClient, [Dialer] returns
-// the same dial as an ondari.Dialer for ondari.Dial, and [Listen] returns a
+// [Dial] returns a net.Conn ready for ondari.NewClient, [NewDialer] returns
+// a [Dialer] that implements ondari.Dialer for ondari.Dial, and [Listen] returns a
 // [Listener] ready for ondari.Serve:
 //
 //	conn, err := tcp.Dial(ctx, "server.example:1500", tcp.WithTLS())

@@ -59,10 +59,10 @@ func TestOutcomeWithCanceledContext(t *testing.T) {
 func TestOutcomeWhenTheResponseNeverComes(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
-			f := start(t, strategy, func(ctx context.Context, _ []byte) ([]byte, error) {
+			f := start(t, strategy, mux.HandlerFunc(func(ctx context.Context, _ []byte) ([]byte, error) {
 				<-ctx.Done()
 				return nil, ctx.Err()
-			})
+			}))
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 			defer cancel()
 
@@ -103,7 +103,7 @@ func TestOutcomeWhenTheFrameIsRejected(t *testing.T) {
 			a, b := testchan.Pair()
 			defer a.Close()
 			defer b.Close()
-			requester, err := strategy.Requester(mux.Link{Conn: a, Framer: tiny(a)})
+			requester, err := strategy.Requester(mux.Link{Conn: a, Framer: tiny.NewFramer(a)})
 			require.NoError(t, err)
 			defer requester.Close()
 
@@ -117,7 +117,7 @@ func TestOutcomeWhenTheFrameIsRejected(t *testing.T) {
 }
 
 func TestOutcomeWhenIDsRunOut(t *testing.T) {
-	f := start(t, mux.Tagged(mux.Prefix(1), func() mux.IDs { return exhausted{} }), upper)
+	f := start(t, mux.Tagged(mux.Prefix(1), mux.IDFactoryFunc(func() mux.IDs { return exhausted{} })), upper)
 
 	_, err := f.requester.Do(context.Background(), []byte("x"))
 

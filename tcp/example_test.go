@@ -61,8 +61,8 @@ func ExampleDial_tls() {
 }
 
 func ExampleDialer() {
-	dial := tcp.Dialer("server.example:1500", tcp.WithTLS())
-	conn, err := dial(context.Background())
+	dialer := tcp.NewDialer("server.example:1500", tcp.WithTLS())
+	conn, err := dialer.Dial(context.Background())
 	if err != nil {
 		fmt.Println(err)
 		return

@@ -34,12 +34,12 @@ func (r *repeatReader) Read(p []byte) (int, error) {
 
 func benchmarkFraming(b *testing.B, factory framing.Factory, payload []byte) {
 	var wire bytes.Buffer
-	if err := factory(&duplex{Reader: bytes.NewReader(nil), Writer: &wire}).WriteFrame(payload); err != nil {
+	if err := factory.NewFramer(&duplex{Reader: bytes.NewReader(nil), Writer: &wire}).WriteFrame(payload); err != nil {
 		b.Fatal(err)
 	}
 
 	b.Run("write", func(b *testing.B) {
-		f := factory(&duplex{Reader: bytes.NewReader(nil), Writer: io.Discard})
+		f := factory.NewFramer(&duplex{Reader: bytes.NewReader(nil), Writer: io.Discard})
 		b.ReportAllocs()
 		for b.Loop() {
 			if err := f.WriteFrame(payload); err != nil {
@@ -48,7 +48,7 @@ func benchmarkFraming(b *testing.B, factory framing.Factory, payload []byte) {
 		}
 	})
 	b.Run("read", func(b *testing.B) {
-		f := factory(&duplex{Reader: &repeatReader{data: wire.Bytes()}, Writer: io.Discard})
+		f := factory.NewFramer(&duplex{Reader: &repeatReader{data: wire.Bytes()}, Writer: io.Discard})
 		b.ReportAllocs()
 		for b.Loop() {
 			if _, err := f.ReadFrame(); err != nil {
@@ -77,5 +77,5 @@ func BenchmarkPrefixedEnclosed(b *testing.B) {
 }
 
 func BenchmarkObservedLengthPrefix(b *testing.B) {
-	benchmarkFraming(b, framing.Observe(framing.LengthPrefix(framing.Uint16BE), func(framing.Direction, []byte) {}), benchPayload)
+	benchmarkFraming(b, framing.Observe(framing.LengthPrefix(framing.Uint16BE), framing.ObserverFunc(func(framing.Direction, []byte) {})), benchPayload)
 }

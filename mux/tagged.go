@@ -57,7 +57,7 @@ type tagged struct {
 }
 
 func (s tagged) Requester(link Link) (Requester, error) {
-	ids := s.ids()
+	ids := s.ids.NewIDs()
 	if ids == nil {
 		return nil, fmt.Errorf("mux: id allocator factory returned nil")
 	}
@@ -293,7 +293,7 @@ func (r taggedResponder) Serve(ctx context.Context, handler Handler) error {
 		go func() {
 			defer wg.Done()
 			defer slots.release()
-			response, err := handler(ctx, payload)
+			response, err := handler.Handle(ctx, payload)
 			if err != nil {
 				abort(fmt.Errorf("mux: handler: %w", err))
 				return

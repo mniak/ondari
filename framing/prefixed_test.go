@@ -21,18 +21,18 @@ func TestPrefixedReadsSeveralFramesWithoutLosingBufferedBytes(t *testing.T) {
 	want := []string{"\x00\x00\x00\x01one", "\x00\x00\x00\x02two", "\x00\x00\x00\x3ethree"}
 
 	rw, _ := newDuplex([]byte(wire))
-	assert.Equal(t, want, readAll(t, framing.Prefixed(4, angle)(rw)))
+	assert.Equal(t, want, readAll(t, framing.Prefixed(4, angle).NewFramer(rw)))
 
 	rw = &duplex{Reader: iotest.OneByteReader(strings.NewReader(wire)), Writer: io.Discard}
-	assert.Equal(t, want, readAll(t, framing.Prefixed(4, angle)(rw)))
+	assert.Equal(t, want, readAll(t, framing.Prefixed(4, angle).NewFramer(rw)))
 
 	rw = &duplex{Reader: iotest.HalfReader(strings.NewReader(wire)), Writer: io.Discard}
-	assert.Equal(t, want, readAll(t, framing.Prefixed(4, angle)(rw)))
+	assert.Equal(t, want, readAll(t, framing.Prefixed(4, angle).NewFramer(rw)))
 }
 
 func TestPrefixedWritesThePrefixOutsideTheInnerFraming(t *testing.T) {
 	rw, out := newDuplex(nil)
-	f := framing.Prefixed(4, angle)(rw)
+	f := framing.Prefixed(4, angle).NewFramer(rw)
 
 	require.NoError(t, f.WriteFrame([]byte("\x00\x00\x00\x3ehello")))
 	require.NoError(t, f.WriteFrame([]byte("\x00\x00\x00\x3f")))
@@ -47,7 +47,7 @@ func TestPrefixedRoundTrip(t *testing.T) {
 		[]byte("\x01\x02\x03\x04<still data<"),
 	}
 	rw, out := newDuplex(nil)
-	f := framing.Prefixed(4, angle)(rw)
+	f := framing.Prefixed(4, angle).NewFramer(rw)
 	for _, frame := range frames {
 		require.NoError(t, f.WriteFrame(frame))
 	}
@@ -63,14 +63,14 @@ func TestPrefixedRoundTrip(t *testing.T) {
 func TestPrefixedRejections(t *testing.T) {
 	t.Run("frame shorter than the prefix", func(t *testing.T) {
 		rw, out := newDuplex(nil)
-		err := framing.Prefixed(4, angle)(rw).WriteFrame([]byte{1, 2})
+		err := framing.Prefixed(4, angle).NewFramer(rw).WriteFrame([]byte{1, 2})
 		assert.ErrorIs(t, err, framing.ErrRejected)
 		assert.Zero(t, out.Len())
 	})
 
 	t.Run("inner rejection writes nothing, not even the prefix", func(t *testing.T) {
 		rw, out := newDuplex(nil)
-		f := framing.Prefixed(4, angle)(rw)
+		f := framing.Prefixed(4, angle).NewFramer(rw)
 
 		err := f.WriteFrame([]byte("\x00\x00\x00\x01a>b"))
 		assert.ErrorIs(t, err, framing.ErrRejected)
@@ -96,7 +96,7 @@ func TestPrefixedEndOfStream(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rw, _ := newDuplex([]byte(tt.wire))
-			_, err := framing.Prefixed(4, angle)(rw).ReadFrame()
+			_, err := framing.Prefixed(4, angle).NewFramer(rw).ReadFrame()
 			assert.ErrorIs(t, err, tt.want)
 		})
 	}
@@ -117,7 +117,7 @@ func TestPrefixedWithOtherInnerFramings(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rw, out := newDuplex(nil)
-			f := framing.Prefixed(2, tt.inner)(rw)
+			f := framing.Prefixed(2, tt.inner).NewFramer(rw)
 
 			require.NoError(t, f.WriteFrame([]byte(tt.frame)))
 			assert.Equal(t, tt.wire, out.String())
@@ -138,7 +138,7 @@ func TestPrefixedInvalidSetups(t *testing.T) {
 		"bad inner": framing.Prefixed(4, framing.Terminated(nil)),
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := factory(rw)
+			f := factory.NewFramer(rw)
 			_, err := f.ReadFrame()
 			assert.Error(t, err)
 			assert.Error(t, f.WriteFrame([]byte("12345")))
@@ -169,8 +169,8 @@ func (f peekingFramer) ReadFrame() ([]byte, error) {
 func (f peekingFramer) WriteFrame([]byte) error { return errors.New("read only") }
 
 func TestCustomInnerFramerSharesTheBufferThroughBufferedReader(t *testing.T) {
-	custom := func(rw io.ReadWriter) framing.Framer { return peekingFramer{r: framing.BufferedReader(rw)} }
+	custom := framing.FactoryFunc(func(rw io.ReadWriter) framing.Framer { return peekingFramer{r: framing.BufferedReader(rw)} })
 	rw, _ := newDuplex([]byte("Aone.Btwo."))
 
-	assert.Equal(t, []string{"Aone.", "Btwo."}, readAll(t, framing.Prefixed(1, custom)(rw)))
+	assert.Equal(t, []string{"Aone.", "Btwo."}, readAll(t, framing.Prefixed(1, custom).NewFramer(rw)))
 }

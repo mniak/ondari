@@ -18,11 +18,11 @@ func TestPipelinedSendsWithoutWaitingForResponses(t *testing.T) {
 	const inFlight = 5
 	var arrived sync.WaitGroup
 	arrived.Add(inFlight)
-	f := start(t, mux.Pipelined(0), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Pipelined(0), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		arrived.Done()
 		arrived.Wait()
 		return request, nil
-	})
+	}))
 
 	var wg sync.WaitGroup
 	for i := range inFlight {
@@ -49,11 +49,11 @@ func TestPipelinedResponderAnswersInArrivalOrder(t *testing.T) {
 	clientLink, serverLink := links(t)
 	responder, err := mux.Pipelined(0).Responder(serverLink)
 	require.NoError(t, err)
-	go responder.Serve(context.Background(), func(_ context.Context, request []byte) ([]byte, error) {
+	go responder.Serve(context.Background(), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		n, _ := strconv.Atoi(string(request))
 		time.Sleep(time.Duration(5-n) * 10 * time.Millisecond)
 		return request, nil
-	})
+	}))
 
 	for i := range 5 {
 		require.NoError(t, clientLink.Framer.WriteFrame([]byte(strconv.Itoa(i))))
@@ -92,12 +92,12 @@ func TestPipelinedPutsNothingOnTheWireButThePayload(t *testing.T) {
 
 func TestPipelinedTimeoutKeepsTheConnectionAndOrder(t *testing.T) {
 	release := make(chan struct{})
-	f := start(t, mux.Pipelined(0), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Pipelined(0), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		if string(request) == "slow" {
 			<-release
 		}
 		return append([]byte("re:"), request...), nil
-	})
+	}))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -128,11 +128,11 @@ func TestPipelinedTimeoutKeepsTheConnectionAndOrder(t *testing.T) {
 func TestPipelinedWindowLimitsRequestsInFlight(t *testing.T) {
 	release := make(chan struct{})
 	var started atomic.Int32
-	f := start(t, mux.Pipelined(2), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Pipelined(2), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		started.Add(1)
 		<-release
 		return request, nil
-	})
+	}))
 
 	var wg sync.WaitGroup
 	for i := range 5 {
@@ -157,10 +157,10 @@ func TestPipelinedWindowLimitsRequestsInFlight(t *testing.T) {
 func TestPipelinedWaitingForTheWindowHonorsTheContext(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
-	f := start(t, mux.Pipelined(1), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Pipelined(1), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		<-release
 		return request, nil
-	})
+	}))
 	go f.requester.Do(context.Background(), []byte("holds the only slot"))
 	time.Sleep(30 * time.Millisecond)
 
@@ -188,10 +188,10 @@ func TestPipelinedUnexpectedResponseBreaksTheConnection(t *testing.T) {
 func TestPipelinedRemoteCloseFailsAllPendingRequests(t *testing.T) {
 	block := make(chan struct{})
 	defer close(block)
-	f := start(t, mux.Pipelined(0), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Pipelined(0), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		<-block
 		return request, nil
-	})
+	}))
 
 	const pending = 10
 	errs := make(chan error, pending)
@@ -219,8 +219,8 @@ func TestPipelinedOverChannelWithDeadlines(t *testing.T) {
 	a, b := testchan.PairWithDeadlines()
 	t.Cleanup(func() { a.Close(); b.Close() })
 	requester := startOver(t,
-		mux.Link{Conn: a, Framer: lengthPrefixed(a)},
-		mux.Link{Conn: b, Framer: lengthPrefixed(b)},
+		mux.Link{Conn: a, Framer: lengthPrefixed.NewFramer(a)},
+		mux.Link{Conn: b, Framer: lengthPrefixed.NewFramer(b)},
 		mux.Pipelined(0), upper)
 
 	got, err := requester.Do(context.Background(), []byte("ok"))
@@ -233,7 +233,7 @@ func TestSequentialServesWaitingCallersInArrivalOrder(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	var order []string
-	f := start(t, mux.Sequential(), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Sequential(), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		if string(request) == "first" {
 			<-release
 		}
@@ -241,7 +241,7 @@ func TestSequentialServesWaitingCallersInArrivalOrder(t *testing.T) {
 		order = append(order, string(request))
 		mu.Unlock()
 		return request, nil
-	})
+	}))
 
 	var wg sync.WaitGroup
 	call := func(in string) {
@@ -269,12 +269,12 @@ func TestSequentialServesWaitingCallersInArrivalOrder(t *testing.T) {
 
 func TestSequentialCallerLeavingTheQueueDoesNotBlockTheOthers(t *testing.T) {
 	release := make(chan struct{})
-	f := start(t, mux.Sequential(), func(_ context.Context, request []byte) ([]byte, error) {
+	f := start(t, mux.Sequential(), mux.HandlerFunc(func(_ context.Context, request []byte) ([]byte, error) {
 		if string(request) == "first" {
 			<-release
 		}
 		return request, nil
-	})
+	}))
 
 	go f.requester.Do(context.Background(), []byte("first"))
 	time.Sleep(20 * time.Millisecond)
