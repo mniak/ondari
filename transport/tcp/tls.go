@@ -23,8 +23,8 @@ var (
 	// ErrNoClientCAs means [RequireClientCert] was given without
 	// [ClientCAsPEM] or [ClientCAsFiles].
 	ErrNoClientCAs = errors.New("requiring client certificates needs client CAs")
-	// ErrNoValidCertificates means PEM data or a file given as a trust source or
-	// as client CAs contained no valid certificate.
+	// ErrNoValidCertificates means PEM data or a file given as a trust source
+	// or as client CAs contained no valid certificate.
 	ErrNoValidCertificates = errors.New("no valid certificate found")
 	// ErrMultipleClientCertificates means more than one client certificate was
 	// given.

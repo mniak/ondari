@@ -35,11 +35,11 @@
 //
 // # Strategies
 //
-// [Sequential] keeps one request in flight. Callers of [Requester.Send] queue in
-// arrival order, and a response is matched to the only outstanding request.
-// The peer does not need to do anything special. It is the only strategy
-// that works with framings that cannot separate back-to-back messages, such
-// as [framing.Raw].
+// [Sequential] keeps one request in flight. Callers of [Requester.Send] queue
+// in arrival order, and a response is matched to the only outstanding request.
+// The peer does not need to do anything special. It is the only strategy that
+// works with framings that cannot separate back-to-back messages, such as
+// [framing.Raw].
 //
 // [Pipelined] writes requests without waiting for earlier responses, up to a
 // window, and matches responses by order. The peer must answer in the order
@@ -75,9 +75,9 @@
 // reached again after a full cycle and can be reused at once. [RandomTags]
 // draws random tags, and keeps an abandoned tag reserved until its late
 // response arrives, since a random draw could repeat it at any time.
-// [Quarantine] wraps any tag pool factory and keeps abandoned tags out of use for a
-// fixed duration, or until their late response arrives. When no free tag is
-// found, [TagPool.Acquire] fails with [ErrNoFreeTag].
+// [Quarantine] wraps any tag pool factory and keeps abandoned tags out of use
+// for a fixed duration, or until their late response arrives. When no free tag
+// is found, [TagPool.Acquire] fails with [ErrNoFreeTag].
 //
 // # Errors
 //

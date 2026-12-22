@@ -144,8 +144,8 @@ func Dial(ctx context.Context, url string, protocol ondari.Protocol, opts ...ond
 	return ondari.Connect(ctx, NewDialer(url, wsOpts...), protocol, clientOpts...)
 }
 
-// Handler returns an http.Handler that upgrades each request to a WebSocket
-// and serves handler on it, speaking protocol, with ondari.ServeConn. opts mixes
+// Handler returns an http.Handler that upgrades each request to a WebSocket and
+// serves handler on it, speaking protocol, with ondari.ServeConn. opts mixes
 // the options of the server with the [Option] values of this package. The
 // connection lasts until the client closes it or the request context ends.
 func Handler(handler ondari.Handler, protocol ondari.Protocol, opts ...ondari.ServeOption) http.Handler {

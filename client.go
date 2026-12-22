@@ -12,33 +12,35 @@ import (
 )
 
 var (
-	// ErrNotSent is wrapped by every error from [Client.Send] for a request that
-	// was never written to the channel, so sending it again is safe. It is the
-	// same value as [mux.ErrNotSent].
+	// ErrNotSent is wrapped by every error from [Client.Send] for a request
+	// that was never written to the channel, so sending it again is safe. It is
+	// the same value as [mux.ErrNotSent].
 	ErrNotSent = mux.ErrNotSent
 	// ErrNoResponse is wrapped by every error from [Client.Send] for a request
 	// that was written, or whose writing started, but got no response, because
-	// the context ended or the channel broke. The peer may have acted on it. It is
-	// the same value as [mux.ErrNoResponse].
+	// the context ended or the channel broke. The peer may have acted on it. It
+	// is the same value as [mux.ErrNoResponse].
 	ErrNoResponse = mux.ErrNoResponse
-	// ErrChannelBusy is wrapped, together with [ErrNotSent] and the error of the
-	// context, by errors from [Client.Send] for a request whose context ended
-	// while it waited for its turn, because the channel was busy with other
-	// requests of this client, for example behind a slow request with
+	// ErrChannelBusy is wrapped, together with [ErrNotSent] and the error of
+	// the context, by errors from [Client.Send] for a request whose context
+	// ended while it waited for its turn, because the channel was busy with
+	// other requests of this client, for example behind a slow request with
 	// [mux.Sequential]. It says nothing about the peer, and the channel is not
 	// affected. It is the same value as [mux.ErrChannelBusy].
 	ErrChannelBusy = mux.ErrChannelBusy
-	// ErrClosed reports that the client or its channel was closed. [Client.Send]
-	// returns it wrapped in [ErrNotSent] after [Client.Close], and [Client.Err]
-	// returns it after Close. It is the same value as [mux.ErrClosed].
+	// ErrClosed reports that the client or its channel was closed.
+	// [Client.Send] returns it wrapped in [ErrNotSent] after [Client.Close],
+	// and [Client.Err] returns it after Close. It is the same value as
+	// [mux.ErrClosed].
 	ErrClosed = mux.ErrClosed
 	// ErrIdle reports that a channel was closed by [WithIdleTimeout]. On a
-	// client without reconnection, [Client.Send] returns it wrapped in [ErrNotSent];
-	// [ServeConn] returns it when its channel was closed for being idle.
+	// client without reconnection, [Client.Send] returns it wrapped in
+	// [ErrNotSent]; [ServeConn] returns it when its channel was closed for
+	// being idle.
 	ErrIdle = errors.New("channel closed after being idle")
 	// ErrUnavailable reports that a reconnecting client has no channel because
-	// opening failed. [Client.Send] returns it wrapped in [ErrNotSent], together with
-	// the last error of Open, until the [Backoff] delay ends.
+	// opening failed. [Client.Send] returns it wrapped in [ErrNotSent],
+	// together with the last error of Open, until the [Backoff] delay ends.
 	ErrUnavailable = errors.New("no channel open")
 	// ErrNeedsOpener is returned by [NewClient] when given [WithReconnect],
 	// since reconnecting needs an [Opener]; use [Connect] instead.
@@ -65,8 +67,8 @@ type OpenerFunc func(ctx context.Context) (io.ReadWriteCloser, error)
 func (f OpenerFunc) Open(ctx context.Context) (io.ReadWriteCloser, error) { return f(ctx) }
 
 // Backoff decides how long a reconnecting client waits after failures
-// consecutive failed calls to Open (starting at 1) before opening again. During that
-// time requests fail at once with [ErrUnavailable]. See [WithReconnect].
+// consecutive failed calls to Open (starting at 1) before opening again. During
+// that time requests fail at once with [ErrUnavailable]. See [WithReconnect].
 type Backoff interface {
 	Delay(failures int) time.Duration
 }
@@ -123,8 +125,9 @@ type Client struct {
 }
 
 // NewClient returns a client that sends requests over channel, speaking
-// protocol and configured by opts. The client lives as long as the channel: once the channel breaks, every
-// request fails with [ErrNotSent] and [Client.Err] reports why.
+// protocol and configured by opts. The client lives as long as the channel:
+// once the channel breaks, every request fails with [ErrNotSent] and
+// [Client.Err] reports why.
 //
 // NewClient fails if channel is nil, if protocol lacks a framing or a
 // mux, if the mux strategy refuses the channel, or with [ErrNeedsOpener] if
@@ -147,9 +150,9 @@ func NewClient(channel io.ReadWriteCloser, protocol Protocol, opts ...ClientOpti
 }
 
 // Connect opens a channel with opener and returns a client that sends requests
-// over it, speaking protocol and configured by opts. It fails if opener is nil, if protocol lacks a
-// framing or a mux, if the first Open fails or returns a nil channel,
-// or if the mux strategy refuses the channel.
+// over it, speaking protocol and configured by opts. It fails if opener is nil,
+// if protocol lacks a framing or a mux, if the first Open fails or returns a
+// nil channel, or if the mux strategy refuses the channel.
 //
 // Without [WithReconnect] the client behaves like one from [NewClient]. With
 // it, a broken or idle channel is replaced by calling Open again on the next

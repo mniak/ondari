@@ -33,8 +33,8 @@ func Chain(h Handler, mws ...Middleware) Handler {
 // WithMiddleware adds middleware around every request; repeated uses add up,
 // and the first middleware is the outermost.
 //
-// On a client, it wraps [Client.Send], outside [WithRequestTimeout]. On a server,
-// it wraps the handler inside the panic recovery and before the
+// On a client, it wraps [Client.Send], outside [WithRequestTimeout]. On a
+// server, it wraps the handler inside the panic recovery and before the
 // [ErrorResponder], so it sees handler errors.
 func WithMiddleware(mws ...Middleware) Option {
 	return sharedOption(func(s *settings) { s.middleware = append(s.middleware, mws...) })

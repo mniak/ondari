@@ -9,10 +9,10 @@ import (
 )
 
 // Acceptor hands over channels to [Serve], one per call to Accept, as they
-// arrive. Close must unblock a pending Accept. An Accept error with a Temporary method that returns true is retried
-// after a growing delay; any other error ends [Serve].
-// [*github.com/mniak/ondari/channel.Listener] and tcp.Listener implement it,
-// and [Single] turns an [Opener] into one.
+// arrive. Close must unblock a pending Accept. An Accept error with a Temporary
+// method that returns true is retried after a growing delay; any other error
+// ends [Serve]. [*github.com/mniak/ondari/channel.Listener] and tcp.Listener
+// implement it, and [Single] turns an [Opener] into one.
 type Acceptor interface {
 	Accept() (io.ReadWriteCloser, error)
 	Close() error

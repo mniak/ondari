@@ -13,8 +13,8 @@ import (
 // waiting for its response.
 var ErrTagInUse = errors.New("tag pool returned a tag already in use")
 
-// TagPool hands out the tags of one tagged requester and takes them back.
-// One pool serves every request of its requester, so implementations must be safe
+// TagPool hands out the tags of one tagged requester and takes them back. One
+// pool serves every request of its requester, so implementations must be safe
 // for concurrent use.
 type TagPool interface {
 	// Acquire returns a tag that is not in use. It returns
@@ -102,12 +102,12 @@ func (s *sequentialTags) Abandon(tag string) {
 }
 
 // RandomTags returns a tag pool factory whose pools hand out tags of size
-// random bytes read from crypto/rand. Tags in use are never handed out twice; after 16
-// draws that are all in use, Acquire returns [ErrNoFreeTag]. Abandon
-// keeps the tag reserved until Release is called for it, that is until its
-// late response arrives, since a random draw could repeat it at any time.
-// Acquire fails if size is less than 1 or if reading random bytes fails.
-// The pools are safe for concurrent use.
+// random bytes read from crypto/rand. Tags in use are never handed out twice;
+// after 16 draws that are all in use, Acquire returns [ErrNoFreeTag]. Abandon
+// keeps the tag reserved until Release is called for it, that is until its late
+// response arrives, since a random draw could repeat it at any time. Acquire
+// fails if size is less than 1 or if reading random bytes fails. The pools are
+// safe for concurrent use.
 func RandomTags(size int) TagPoolFactory {
 	return TagPoolFactoryFunc(func() TagPool {
 		return &randomTags{size: size, reserved: make(map[string]struct{})}
@@ -148,13 +148,12 @@ func (r *randomTags) Release(tag string) {
 
 func (r *randomTags) Abandon(string) {}
 
-// Quarantine returns a tag pool factory whose pools each wrap a pool
-// created by pools. Acquire is passed through. Abandon does not reach the wrapped
-// pool; instead the tag is released to it after d, or earlier if
-// Release is called because the late response arrived. Abandoning a tag
-// already in quarantine does not restart its timer. If pools is nil, Acquire
-// returns an error. The pools are safe for concurrent use if the
-// wrapped ones are.
+// Quarantine returns a tag pool factory whose pools each wrap a pool created by
+// pools. Acquire is passed through. Abandon does not reach the wrapped pool;
+// instead the tag is released to it after d, or earlier if Release is called
+// because the late response arrived. Abandoning a tag already in quarantine
+// does not restart its timer. If pools is nil, Acquire returns an error. The
+// pools are safe for concurrent use if the wrapped ones are.
 func Quarantine(pools TagPoolFactory, d time.Duration) TagPoolFactory {
 	return TagPoolFactoryFunc(func() TagPool {
 		var inner TagPool

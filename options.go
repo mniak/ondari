@@ -163,8 +163,8 @@ func WithIdleTimeout(d time.Duration) Option {
 	return sharedOption(func(s *settings) { s.idle = d })
 }
 
-// WithReconnect makes a client from [Connect] replace a broken or idle channel on
-// the next request. After a failed Open, requests fail with [ErrUnavailable]
+// WithReconnect makes a client from [Connect] replace a broken or idle channel
+// on the next request. After a failed Open, requests fail with [ErrUnavailable]
 // until the delay given by b ends; a nil b opens again on every request.
 // [NewClient] fails with [ErrNeedsOpener] when given this option.
 func WithReconnect(b Backoff) ClientOption {

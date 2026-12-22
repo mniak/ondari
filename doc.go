@@ -11,10 +11,11 @@
 //     become bytes and back.
 //
 // The core packages do no networking. Channels are opened by the application
-// and handed over as [io.ReadWriteCloser]. The [github.com/mniak/ondari/transport/tcp]
-// package opens them over TCP, with or without TLS, and the other packages
-// under transport open them over Unix sockets, subprocess stdio, serial ports
-// and WebSocket. The [github.com/mniak/ondari/channel] package offers in-memory channels
+// and handed over as [io.ReadWriteCloser]. The
+// [github.com/mniak/ondari/transport/tcp] package opens them over TCP, with or
+// without TLS, and the other packages under transport open them over Unix
+// sockets, subprocess stdio, serial ports and WebSocket. The
+// [github.com/mniak/ondari/channel] package offers in-memory channels
 // ([github.com/mniak/ondari/channel.Pipe],
 // [github.com/mniak/ondari/channel.Listen]) and tracing.
 //
@@ -85,13 +86,13 @@
 // A [Middleware] wraps a [Handler]. The same middleware works on both sides,
 // because a client wraps its requests like a handler. [WithMiddleware] installs
 // middleware, [Chain] applies it by hand, and [Timeout] and [Log] are provided.
-// [Forward] turns any [Sender], such as a [*Client], into a handler, which makes
-// a proxy a server whose handler forwards to a client.
+// [Forward] turns any [Sender], such as a [*Client], into a handler, which
+// makes a proxy a server whose handler forwards to a client.
 //
 // # Error semantics
 //
-// Every error returned by [Client.Send] says whether the request may have reached
-// the peer:
+// Every error returned by [Client.Send] says whether the request may have
+// reached the peer:
 //
 //   - [ErrNotSent]: nothing was written. The client was closed or broken, the
 //     context ended first, the framing rejected the request, no tag
@@ -109,19 +110,19 @@
 //
 // # Reconnecting and idle timeout
 //
-// With [WithReconnect], a client created by [Connect] replaces a broken channel on
-// the next request; only one Open runs at a time, and a request that failed
+// With [WithReconnect], a client created by [Connect] replaces a broken channel
+// on the next request; only one Open runs at a time, and a request that failed
 // with [ErrNotSent] because the channel had broken is sent once more on the new
 // channel. A request that may have been sent is never repeated.
 // [WithIdleTimeout] closes channels that had no request in flight for a while.
 //
 // # Concurrency
 //
-// [Client.Send], [Client.Err] and [Client.Close] are safe for concurrent use, and
-// Close may run while requests are in flight. Options, framing factories, mux
-// strategies and codecs are plain values that may be shared by any number of
-// channels. Handlers must be safe for concurrent calls, since [Serve] and most
-// mux strategies call them from several goroutines, and should return when
+// [Client.Send], [Client.Err] and [Client.Close] are safe for concurrent use,
+// and Close may run while requests are in flight. Options, framing factories,
+// mux strategies and codecs are plain values that may be shared by any number
+// of channels. Handlers must be safe for concurrent calls, since [Serve] and
+// most mux strategies call them from several goroutines, and should return when
 // their context ends, because shutdown waits for them. Channels must allow Read
 // and Write at the same time and make Close unblock pending calls, as
 // [net.Conn] does; an [Acceptor] must make Close unblock a pending Accept.

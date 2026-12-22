@@ -11,8 +11,8 @@ import (
 	"github.com/mniak/ondari"
 )
 
-// DefaultTimeout is how long [Dial] and [Dialer] wait to connect and finish the TLS
-// handshake, and how long a connection accepted by a TLS [Listener] has to
+// DefaultTimeout is how long [Dial] and [Dialer] wait to connect and finish the
+// TLS handshake, and how long a connection accepted by a TLS [Listener] has to
 // finish its handshake, unless [WithTimeout] or [WithHandshakeTimeout] say
 // otherwise.
 const DefaultTimeout = 10 * time.Second
@@ -31,10 +31,10 @@ type dialConfig struct {
 	timeout time.Duration
 }
 
-// WithTLS makes [Dial] and [Dialer] use TLS, configured by opts. Without options the
-// server is verified against the system roots and the host of the address,
-// with TLS 1.2 as the minimum version. Using WithTLS more than once enables
-// TLS once and applies the options of every call, in order.
+// WithTLS makes [Dial] and [Dialer] use TLS, configured by opts. Without
+// options the server is verified against the system roots and the host of the
+// address, with TLS 1.2 as the minimum version. Using WithTLS more than once
+// enables TLS once and applies the options of every call, in order.
 func WithTLS(opts ...ClientTLSOption) Option {
 	return Option{apply: func(c *dialConfig) {
 		c.useTLS = true
@@ -90,10 +90,11 @@ func dial(ctx context.Context, address string, opts ...Option) (net.Conn, error)
 	return (&tls.Dialer{Config: tlsCfg}).DialContext(ctx, "tcp", address)
 }
 
-// Dialer opens TCP connections to Address with Options. It implements ondari.Opener, so it can be given to ondari.Connect to open
-// and reopen connections. The options are applied again on every dial, so
-// files given to TLS options are read again each time. A Dialer is safe for
-// concurrent use as long as its fields are not changed.
+// Dialer opens TCP connections to Address with Options. It implements
+// ondari.Opener, so it can be given to ondari.Connect to open and reopen
+// connections. The options are applied again on every dial, so files given to
+// TLS options are read again each time. A Dialer is safe for concurrent use as
+// long as its fields are not changed.
 type Dialer struct {
 	Address string
 	Options []Option
