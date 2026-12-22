@@ -20,16 +20,16 @@ var (
 	// interrupted request in [Sequential], or a response without a pending
 	// request in [Pipelined]. A broken requester stays broken; every later
 	// [Requester.Send] fails with [ErrNotSent].
-	ErrBroken = errors.New("mux: connection is unusable")
+	ErrBroken = errors.New("mux: channel is unusable")
 
 	// ErrShortFrame is wrapped by the error [Prefix] returns from Unwrap
 	// when a frame is shorter than the tag.
 	ErrShortFrame = errors.New("mux: frame shorter than its tag")
 
-	// ErrTooManyInFlight is returned by the built-in tag pools when
+	// ErrNoFreeTag is returned by the built-in tag pools when
 	// they find no free tag, and by tagged requesters, wrapped with
 	// [ErrNotSent], for the same reason.
-	ErrTooManyInFlight = errors.New("mux: no free tag")
+	ErrNoFreeTag = errors.New("mux: no free tag")
 )
 
 // Handler answers one request on the responder side. It receives the

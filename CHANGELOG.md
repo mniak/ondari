@@ -21,6 +21,11 @@
   is no longer mistaken for `framing.ErrFrameTooLarge`. It means a payload length
   does not fit in the length header; `ErrFrameTooLarge` means a frame exceeds the
   maximum size.
+- Breaking: `mux.ErrTooManyInFlight` was renamed to `mux.ErrNoFreeTag`. It is
+  only returned when a tag pool has no free tag, which the old name hid behind
+  the unrelated limit of requests in flight.
+- The message of `mux.ErrBroken` now says "channel" instead of "connection",
+  since a channel is not always a connection.
 
 ## v0.2.0
 

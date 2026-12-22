@@ -124,12 +124,12 @@ func TestOutcomeWhenIDsRunOut(t *testing.T) {
 	_, err := f.requester.Send(context.Background(), []byte("x"))
 
 	assertNotSent(t, err)
-	assert.ErrorIs(t, err, mux.ErrTooManyInFlight)
+	assert.ErrorIs(t, err, mux.ErrNoFreeTag)
 }
 
 type exhausted struct{}
 
-func (exhausted) Acquire() (string, error) { return "", mux.ErrTooManyInFlight }
+func (exhausted) Acquire() (string, error) { return "", mux.ErrNoFreeTag }
 func (exhausted) Release(string)           {}
 func (exhausted) Abandon(string)           {}
 

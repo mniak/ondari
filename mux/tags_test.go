@@ -59,7 +59,7 @@ func TestSequentialIDs(t *testing.T) {
 			acquire(t, pool)
 		}
 		_, err := pool.Acquire()
-		assert.ErrorIs(t, err, mux.ErrTooManyInFlight)
+		assert.ErrorIs(t, err, mux.ErrNoFreeTag)
 	})
 
 	t.Run("invalid size", func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestRandomIDs(t *testing.T) {
 		seen := map[string]bool{}
 		for range 200 {
 			tag, err := pool.Acquire()
-			if errors.Is(err, mux.ErrTooManyInFlight) {
+			if errors.Is(err, mux.ErrNoFreeTag) {
 				continue
 			}
 			require.NoError(t, err)

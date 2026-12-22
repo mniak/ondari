@@ -443,7 +443,7 @@ func TestTaggedRunsOutOfIDs(t *testing.T) {
 	require.Eventually(t, func() bool { return started.Load() == capacity }, 10*time.Second, 5*time.Millisecond)
 
 	_, err := f.requester.Send(context.Background(), []byte("overflow"))
-	assert.ErrorIs(t, err, mux.ErrTooManyInFlight)
+	assert.ErrorIs(t, err, mux.ErrNoFreeTag)
 
 	close(release)
 	wg.Wait()

@@ -126,7 +126,7 @@ func (r *taggedRequester) register() (string, chan result, error) {
 	}
 	tag, err := r.pool.Acquire()
 	if err != nil {
-		if errors.Is(err, ErrTooManyInFlight) {
+		if errors.Is(err, ErrNoFreeTag) {
 			return "", nil, err
 		}
 		return "", nil, fmt.Errorf("mux: acquire tag: %w", err)

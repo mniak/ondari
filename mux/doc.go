@@ -77,7 +77,7 @@
 // response arrives, since a random draw could repeat it at any time.
 // [Quarantine] wraps any tag pool factory and keeps abandoned tags out of use for a
 // fixed duration, or until their late response arrives. When no free tag is
-// found, [TagPool.Acquire] fails with [ErrTooManyInFlight].
+// found, [TagPool.Acquire] fails with [ErrNoFreeTag].
 //
 // # Errors
 //
@@ -87,7 +87,7 @@
 //   - [ErrNotSent]: nothing was written. The requester was closed or broken,
 //     the context ended first, the framing rejected the request
 //     ([framing.ErrRejected]), or no tag was free
-//     ([ErrTooManyInFlight]). Sending it again is safe.
+//     ([ErrNoFreeTag]). Sending it again is safe.
 //   - [ErrNoResponse]: the request was written, or writing it started, and no
 //     response came, because the context ended or the channel broke. Sending
 //     it again is only safe if the operation is idempotent.

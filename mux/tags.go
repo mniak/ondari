@@ -18,7 +18,7 @@ var ErrTagInUse = errors.New("mux: tag pool returned a tag already in use")
 // for concurrent use.
 type TagPool interface {
 	// Acquire returns a tag that is not in use. It returns
-	// [ErrTooManyInFlight] when no tag is free; the requester reports any
+	// [ErrNoFreeTag] when no tag is free; the requester reports any
 	// error as [ErrNotSent].
 	Acquire() (string, error)
 
@@ -51,7 +51,7 @@ const tagAttempts = 16
 // SequentialTags returns a tag pool factory whose pools hand out the values of
 // a counter, encoded as size bytes in big-endian order. The counter starts
 // at 1 and wraps around, skipping tags still in use; after 16 busy tags in a
-// row, Acquire returns [ErrTooManyInFlight]. Abandon releases the tag at
+// row, Acquire returns [ErrNoFreeTag]. Abandon releases the tag at
 // once, since the counter only reaches it again after a full cycle.
 // Acquire fails if size is less than 1. The pools are safe for
 // concurrent use.
@@ -88,7 +88,7 @@ func (s *sequentialTags) Acquire() (string, error) {
 			return string(tag), nil
 		}
 	}
-	return "", ErrTooManyInFlight
+	return "", ErrNoFreeTag
 }
 
 func (s *sequentialTags) Release(tag string) {
@@ -103,7 +103,7 @@ func (s *sequentialTags) Abandon(tag string) {
 
 // RandomTags returns a tag pool factory whose pools hand out tags of size
 // random bytes read from crypto/rand. Tags in use are never handed out twice; after 16
-// draws that are all in use, Acquire returns [ErrTooManyInFlight]. Abandon
+// draws that are all in use, Acquire returns [ErrNoFreeTag]. Abandon
 // keeps the tag reserved until Release is called for it, that is until its
 // late response arrives, since a random draw could repeat it at any time.
 // Acquire fails if size is less than 1 or if reading random bytes fails.
@@ -137,7 +137,7 @@ func (r *randomTags) Acquire() (string, error) {
 			return string(tag), nil
 		}
 	}
-	return "", ErrTooManyInFlight
+	return "", ErrNoFreeTag
 }
 
 func (r *randomTags) Release(tag string) {
