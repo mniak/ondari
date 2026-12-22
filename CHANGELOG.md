@@ -26,6 +26,13 @@
   the unrelated limit of requests in flight.
 - The message of `mux.ErrBroken` now says "channel" instead of "connection",
   since a channel is not always a connection.
+- Breaking: in `transport/tcp`, `ErrNoCertificate` was renamed to
+  `ErrNoServerCertificate`, `ErrNoValidCerts` to `ErrNoValidCertificates` and
+  `ErrMultipleClientCerts` to `ErrMultipleClientCertificates`.
+- Breaking: `channel.ErrNoDeadline` was removed. The deadline methods of
+  `channel.Traced` now return `os.ErrNoDeadline`, like `ondari.Single` does.
+- The messages of `ondari.ErrIdle` and `ondari.ErrUnavailable` now say "channel"
+  instead of "connection".
 
 ## v0.2.0
 

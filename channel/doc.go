@@ -36,5 +36,5 @@
 // with [os.ErrDeadlineExceeded], and a read from an end whose peer was
 // closed returns [io.EOF] once the buffered bytes are consumed. A closed
 // [Listener] fails with [ErrListenerClosed]. The deadline methods of
-// [Traced] return [ErrNoDeadline] when the wrapped channel lacks them.
+// [Traced] return [os.ErrNoDeadline] when the wrapped channel lacks them.
 package channel

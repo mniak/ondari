@@ -269,11 +269,11 @@ func TestClientTLSOptionErrors(t *testing.T) {
 		opts []tcp.ClientTLSOption
 		want error
 	}{
-		"invalid trusted PEM":       {[]tcp.ClientTLSOption{tcp.TrustPEM([]byte("garbage"))}, tcp.ErrNoValidCerts},
+		"invalid trusted PEM":       {[]tcp.ClientTLSOption{tcp.TrustPEM([]byte("garbage"))}, tcp.ErrNoValidCertificates},
 		"missing trusted file":      {[]tcp.ClientTLSOption{tcp.TrustFiles("/does/not/exist.pem")}, nil},
 		"nil pool":                  {[]tcp.ClientTLSOption{tcp.TrustPool(nil)}, nil},
 		"pool after other sources":  {[]tcp.ClientTLSOption{tcp.TrustPEM(pki.CAPEM), tcp.TrustPool(x509.NewCertPool())}, nil},
-		"two client certificates":   {[]tcp.ClientTLSOption{tcp.ClientCertificate(client.TLS(t)), tcp.ClientCertificate(client.TLS(t))}, tcp.ErrMultipleClientCerts},
+		"two client certificates":   {[]tcp.ClientTLSOption{tcp.ClientCertificate(client.TLS(t)), tcp.ClientCertificate(client.TLS(t))}, tcp.ErrMultipleClientCertificates},
 		"mismatched key":            {[]tcp.ClientTLSOption{tcp.ClientCertificatePEM(client.CertPEM, pki.ClientCert(t).KeyPEM)}, nil},
 		"missing certificate files": {[]tcp.ClientTLSOption{tcp.ClientCertificateFiles("/no/cert.pem", "/no/key.pem")}, nil},
 	}
@@ -298,9 +298,9 @@ func TestServerTLSOptionErrors(t *testing.T) {
 		opts []tcp.ServerTLSOption
 		want error
 	}{
-		"no certificate":                  {nil, tcp.ErrNoCertificate},
+		"no certificate":                  {nil, tcp.ErrNoServerCertificate},
 		"require client cert without CAs": {[]tcp.ServerTLSOption{cert, tcp.RequireClientCert()}, tcp.ErrNoClientCAs},
-		"invalid client CA PEM":           {[]tcp.ServerTLSOption{cert, tcp.ClientCAsPEM([]byte("garbage"))}, tcp.ErrNoValidCerts},
+		"invalid client CA PEM":           {[]tcp.ServerTLSOption{cert, tcp.ClientCAsPEM([]byte("garbage"))}, tcp.ErrNoValidCertificates},
 		"missing client CA file":          {[]tcp.ServerTLSOption{cert, tcp.ClientCAsFiles("/does/not/exist.pem")}, nil},
 		"missing certificate files":       {[]tcp.ServerTLSOption{tcp.CertificateFiles("/no/cert.pem", "/no/key.pem")}, nil},
 		"mismatched key":                  {[]tcp.ServerTLSOption{tcp.CertificatePEM(server.CertPEM, pki.ServerCert(t).KeyPEM)}, nil},

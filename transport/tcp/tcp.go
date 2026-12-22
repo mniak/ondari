@@ -173,7 +173,7 @@ type Listener struct {
 // Listen listens for TCP connections on address, such as ":1500" or
 // "127.0.0.1:0", using ctx only while setting up the listener. With
 // [WithServerTLS], the TLS options are checked before listening, and their
-// errors are returned joined, together with [ErrNoCertificate] or
+// errors are returned joined, together with [ErrNoServerCertificate] or
 // [ErrNoClientCAs] when applicable.
 func Listen(ctx context.Context, address string, opts ...ListenOption) (*Listener, error) {
 	cfg := listenConfig{handshake: DefaultTimeout}

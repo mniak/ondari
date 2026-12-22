@@ -63,8 +63,8 @@
 // Invalid TLS options make [Dial] and [Listen] fail before any network
 // activity, with the errors of every invalid option joined. All of them
 // match [ErrInvalidTLSConfig], which tells them apart from network errors, and
-// the more specific sentinel errors, such as [ErrNoValidCerts] and
-// [ErrNoCertificate], can be tested with [errors.Is] too. Network and handshake errors are those of the
+// the more specific sentinel errors, such as [ErrNoValidCertificates] and
+// [ErrNoServerCertificate], can be tested with [errors.Is] too. Network and handshake errors are those of the
 // net and crypto/tls packages.
 //
 // # Concurrency

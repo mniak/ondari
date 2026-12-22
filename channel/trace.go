@@ -3,18 +3,14 @@ package channel
 import (
 	"context"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strconv"
 	"sync"
 	"time"
 )
-
-// ErrNoDeadline is returned by the deadline methods of [Traced] when the
-// wrapped channel has no such method.
-var ErrNoDeadline = errors.New("channel: deadlines not supported")
 
 // Direction tells what happened in an [Event].
 type Direction int
@@ -139,30 +135,30 @@ func (t *Traced) Close() error {
 }
 
 // SetDeadline calls SetDeadline on the wrapped channel, or returns
-// [ErrNoDeadline] if it has no such method.
+// [os.ErrNoDeadline] if it has no such method.
 func (t *Traced) SetDeadline(d time.Time) error {
 	if c, ok := t.rw.(interface{ SetDeadline(time.Time) error }); ok {
 		return c.SetDeadline(d)
 	}
-	return ErrNoDeadline
+	return os.ErrNoDeadline
 }
 
 // SetReadDeadline calls SetReadDeadline on the wrapped channel, or returns
-// [ErrNoDeadline] if it has no such method.
+// [os.ErrNoDeadline] if it has no such method.
 func (t *Traced) SetReadDeadline(d time.Time) error {
 	if c, ok := t.rw.(interface{ SetReadDeadline(time.Time) error }); ok {
 		return c.SetReadDeadline(d)
 	}
-	return ErrNoDeadline
+	return os.ErrNoDeadline
 }
 
 // SetWriteDeadline calls SetWriteDeadline on the wrapped channel, or
-// returns [ErrNoDeadline] if it has no such method.
+// returns [os.ErrNoDeadline] if it has no such method.
 func (t *Traced) SetWriteDeadline(d time.Time) error {
 	if c, ok := t.rw.(interface{ SetWriteDeadline(time.Time) error }); ok {
 		return c.SetWriteDeadline(d)
 	}
-	return ErrNoDeadline
+	return os.ErrNoDeadline
 }
 
 func clone(b []byte) []byte {

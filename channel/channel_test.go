@@ -163,9 +163,9 @@ func TestTraceKeepsDeadlines(t *testing.T) {
 		io.Reader
 		io.WriteCloser
 	}{r, w}, channel.TracerFunc(func(channel.Event) {}))
-	assert.ErrorIs(t, plain.SetDeadline(time.Now()), channel.ErrNoDeadline)
-	assert.ErrorIs(t, plain.SetReadDeadline(time.Now()), channel.ErrNoDeadline)
-	assert.ErrorIs(t, plain.SetWriteDeadline(time.Now()), channel.ErrNoDeadline)
+	assert.ErrorIs(t, plain.SetDeadline(time.Now()), os.ErrNoDeadline)
+	assert.ErrorIs(t, plain.SetReadDeadline(time.Now()), os.ErrNoDeadline)
+	assert.ErrorIs(t, plain.SetWriteDeadline(time.Now()), os.ErrNoDeadline)
 }
 
 func TestTraceTo(t *testing.T) {
