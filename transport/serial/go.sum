@@ -1,5 +1,5 @@
-github.com/mniak/ondari v0.2.0 h1:3w2OCXvl+9uoGY/2Z2SypeokAR9rZDEAzztoVq8fnzc=
-github.com/mniak/ondari v0.2.0/go.mod h1:hECm94xbff52xblT+O5Ex4I34FTtnuZK2Iv5TkpPNLA=
+github.com/mniak/ondari v0.3.0 h1:fRMzT7RYtmKI32Xllm7rGoZiID5M7v+aJDM58Dnh4uA=
+github.com/mniak/ondari v0.3.0/go.mod h1:hECm94xbff52xblT+O5Ex4I34FTtnuZK2Iv5TkpPNLA=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 go.bug.st/serial v1.8.0 h1:ZtnmN8aYXtPlTghwSvDWPHKBHL9TM6oFDa+KpSn4SQE=
