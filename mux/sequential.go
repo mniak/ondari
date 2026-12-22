@@ -14,7 +14,7 @@ import (
 // to the only outstanding request.
 //
 // Callers of [Requester.Send] wait their turn in arrival order; a caller
-// whose context ends while waiting gets [ErrQueued], which also matches
+// whose context ends while waiting gets [ErrChannelBusy], which also matches
 // [ErrNotSent], and the channel is not affected. The request is written and
 // its response read within the caller's turn. Only if the context ends
 // after writing may have started, or the channel fails, does the requester
@@ -49,7 +49,7 @@ type sequentialRequester struct {
 
 func (r *sequentialRequester) Send(ctx context.Context, request []byte) ([]byte, error) {
 	if err := r.turn.lock(ctx); err != nil {
-		return nil, queued(err)
+		return nil, busy(err)
 	}
 	defer r.turn.unlock()
 

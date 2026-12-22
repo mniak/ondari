@@ -85,7 +85,7 @@ func dial(ctx context.Context, address string, opts ...Option) (net.Conn, error)
 	}
 	tlsCfg, err := buildClientTLS(cfg.tls, address)
 	if err != nil {
-		return nil, err
+		return nil, invalidConfig(err)
 	}
 	return (&tls.Dialer{Config: tlsCfg}).DialContext(ctx, "tcp", address)
 }
@@ -184,7 +184,7 @@ func Listen(ctx context.Context, address string, opts ...ListenOption) (*Listene
 	if cfg.useTLS {
 		var err error
 		if tlsCfg, err = buildServerTLS(cfg.tls); err != nil {
-			return nil, err
+			return nil, invalidConfig(err)
 		}
 	}
 	var lc net.ListenConfig

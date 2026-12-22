@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- New `ondari.ErrChannelBusy` (`mux.ErrChannelBusy`), matched by errors of
+  requests whose context ended while they waited for their turn, because the
+  channel was busy with other requests of the same client. These errors also
+  match `ErrNotSent` and the error of the context, and the channel is not
+  affected. A request that found the channel free never matches it.
+- New `tcp.ErrInvalidTLSConfig`, matched by every error caused by invalid TLS
+  options, to tell them apart from network errors.
+- The documentation now says that a request giving up while still queued leaves
+  the channel untouched with every mux, `Sequential` included.
+- The README links to this changelog.
+- Breaking: `tcp.ErrConflictingTrust` was removed. `tcp.SkipVerify` may now be
+  given together with a trust source and overrides it: the connection succeeds
+  whatever the certificate. With `tcp.InspectServerCertificate`, the certificate
+  is still checked against the trust sources and the outcome reported, with
+  `Skipped` set, without failing the handshake.
+
 ## v0.2.0
 
 This release makes the protocol explicit, adds transports and runnable examples,

@@ -14,6 +14,8 @@ The core packages have no networking. Channels are opened by the application and
 handed over as `io.ReadWriteCloser`. The packages under `transport/` open them
 over TCP (with or without TLS), Unix sockets, subprocess stdio, serial ports and
 WebSocket, and the `channel` package offers in-memory channels and tracing.
+
+Changes between versions, and how to migrate, are in [CHANGELOG.md](CHANGELOG.md).
 Runnable programs are in [examples](examples).
 
 ## Assembling a protocol
@@ -185,7 +187,7 @@ Tag pools are called from several goroutines and must be safe for concurrent use
 When a request gives up on its context:
 
 - If it was still waiting for its turn to be written, nothing was sent and the
-  channel is untouched, with every strategy. The error matches `ErrQueued` and
+  channel is untouched, with every strategy. The error matches `ErrChannelBusy` and
   `ErrNotSent`.
 - If it was written, or writing it had started, `Sequential` discards the channel,
   since a late response would reach the next caller. `Pipelined` and the tagged
@@ -237,17 +239,18 @@ case errors.Is(err, ondari.ErrNoResponse):
 The original cause is kept: `errors.Is(err, context.DeadlineExceeded)` and
 `errors.Is(err, framing.ErrRejected)` still work.
 
-A request whose context ended while it waited for its turn to be written, behind
-other requests, also matches `ondari.ErrQueued`. With `Sequential`, that is a
-request that never got the channel because another one was still in flight:
+A request whose context ended while it waited for its turn, because the channel
+was busy with other requests of the same client, also matches
+`ondari.ErrChannelBusy`. It says nothing about the peer. With `Sequential`, that is
+a request that never got the channel because another one was still in flight:
 
 ```go
-if errors.Is(err, ondari.ErrQueued) {
+if errors.Is(err, ondari.ErrChannelBusy) {
     // the channel was busy the whole time; nothing was sent
 }
 ```
 
-The same errors are `mux.ErrNotSent`, `mux.ErrNoResponse` and `mux.ErrQueued`
+The same errors are `mux.ErrNotSent`, `mux.ErrNoResponse` and `mux.ErrChannelBusy`
 below `ondari`, and `mux.NotSent` and `mux.NoResponse` classify errors of custom
 strategies.
 
@@ -445,7 +448,7 @@ Client TLS options:
 | none | the server is verified against the system roots and the host of the address |
 | `TrustPEM`, `TrustFiles`, `TrustPool` | verify the server against these certificates instead; several sources add up. Any certificate in them is trusted, whether a root or an intermediate. |
 | `ServerName(name)` | verify the certificate against `name` and send it as SNI, for when the address differs from the name in the certificate, such as behind a proxy |
-| `SkipVerify()` | accept any server certificate; cannot be combined with a trust chain |
+| `SkipVerify()` | accept any server certificate, even when a trust chain is given; with `InspectServerCertificate`, the chain is still checked and reported |
 | `ClientCertificate`, `ClientCertificatePEM`, `ClientCertificateFiles` | present a client certificate (mTLS) |
 | `InspectServerCertificate(fn)` | call `fn` with the certificates the server presented, the name they were checked against and the verification error, on every handshake |
 | `MinVersion(v)` | lowest TLS version accepted; TLS 1.2 by default |
@@ -472,6 +475,10 @@ tcp.InspectServerCertificate(func(check tcp.CertificateCheck) {
 With an inspector, the package verifies the certificate itself, with the same
 rules as the standard handshake, because the standard handshake gives up before
 any hook runs when verification fails.
+
+Invalid TLS options fail before anything is dialed or listened on, and every such
+error matches `tcp.ErrInvalidTLSConfig`, so a broken configuration can be told apart
+from an unreachable server.
 
 Timeouts are on by default:
 

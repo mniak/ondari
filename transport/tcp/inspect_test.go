@@ -66,6 +66,8 @@ func TestInspectionDoesNotChangeTheOutcome(t *testing.T) {
 		{"server name not in the certificate", namesOnly, []tcp.ClientTLSOption{tcp.TrustPEM(root.CAPEM), tcp.ServerName("other.internal")}, false},
 		{"certificate meant for clients", clientUsage, []tcp.ClientTLSOption{tcp.TrustPEM(root.CAPEM)}, false},
 		{"skip verify", clientUsage, []tcp.ClientTLSOption{tcp.SkipVerify()}, true},
+		{"skip verify over a matching chain", plain, []tcp.ClientTLSOption{tcp.TrustPEM(root.CAPEM), tcp.SkipVerify()}, true},
+		{"skip verify over another authority", plain, []tcp.ClientTLSOption{tcp.TrustPEM(other.CAPEM), tcp.SkipVerify()}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -82,8 +84,10 @@ func TestInspectionDoesNotChangeTheOutcome(t *testing.T) {
 				assert.ErrorAs(t, inspected, &b)
 			}
 			check := seen.only(t)
-			assert.Equal(t, tt.ok && !check.Skipped, check.Verified)
-			assert.Equal(t, !tt.ok, check.Err != nil)
+			if !check.Skipped {
+				assert.Equal(t, tt.ok, check.Verified)
+				assert.Equal(t, !tt.ok, check.Err != nil)
+			}
 		})
 	}
 }
@@ -149,15 +153,27 @@ func TestInspectionOfAcceptedCertificates(t *testing.T) {
 		assert.Equal(t, "CN=test-intermediate", check.Certificates[1].Subject.String())
 	})
 
-	t.Run("skipped", func(t *testing.T) {
+	t.Run("skipped over a chain that would pass", func(t *testing.T) {
 		var seen inspection
-		require.NoError(t, roundTrip(t, address, tcp.WithTLS(tcp.SkipVerify(), tcp.InspectServerCertificate(seen.record))))
+		require.NoError(t, roundTrip(t, address, tcp.WithTLS(tcp.TrustPEM(root.CAPEM), tcp.SkipVerify(), tcp.InspectServerCertificate(seen.record))))
+
+		check := seen.only(t)
+		assert.True(t, check.Skipped)
+		assert.True(t, check.Verified)
+		assert.NoError(t, check.Err)
+		assert.Len(t, check.Certificates, 2)
+	})
+
+	t.Run("skipped over a chain that would fail", func(t *testing.T) {
+		var seen inspection
+		other := testpki.New(t)
+		require.NoError(t, roundTrip(t, address, tcp.WithTLS(tcp.TrustPEM(other.CAPEM), tcp.SkipVerify(), tcp.InspectServerCertificate(seen.record))))
 
 		check := seen.only(t)
 		assert.True(t, check.Skipped)
 		assert.False(t, check.Verified)
-		assert.NoError(t, check.Err)
-		assert.Len(t, check.Certificates, 2)
+		var verr *tls.CertificateVerificationError
+		assert.ErrorAs(t, check.Err, &verr)
 	})
 
 	t.Run("with client credentials", func(t *testing.T) {

@@ -24,10 +24,13 @@ type CertificateCheck struct {
 	Certificates []*x509.Certificate
 	// Verified reports whether the certificate passed verification.
 	Verified bool
-	// Skipped reports whether verification was skipped by [SkipVerify].
+	// Skipped reports that [SkipVerify] was given, so the handshake goes on
+	// whatever the outcome of the check.
 	Skipped bool
-	// Err is the verification error, nil when the certificate was verified
-	// or verification was skipped. It is a *tls.CertificateVerificationError.
+	// Err is the verification error, nil when the certificate was verified.
+	// It is a *tls.CertificateVerificationError. With Skipped set, it
+	// reports why verification would have failed, but does not fail the
+	// handshake.
 	Err error
 }
 
@@ -40,7 +43,7 @@ type CertificateCheck struct {
 // same rules as the standard handshake: the chain is checked against the
 // trust sources or the system roots, the name against the server name, and
 // the leaf must allow server authentication. The handshake fails when
-// verification fails, after fn returns.
+// verification fails, after fn returns, unless [SkipVerify] was given.
 //
 // fn runs during the handshake, in the goroutine that dials. When a
 // [Dialer] is shared, it may be called from several goroutines at once.
@@ -65,11 +68,12 @@ func (c *clientTLS) installInspector(cfg *tls.Config) {
 	cfg.InsecureSkipVerify = true
 	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
 		check := CertificateCheck{ServerName: name, Certificates: cs.PeerCertificates, Skipped: skip}
-		if !skip {
-			check.Err = verifyServer(cs.PeerCertificates, roots, name)
-			check.Verified = check.Err == nil
-		}
+		check.Err = verifyServer(cs.PeerCertificates, roots, name)
+		check.Verified = check.Err == nil
 		inspect(check)
+		if skip {
+			return nil
+		}
 		return check.Err
 	}
 }

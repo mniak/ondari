@@ -93,7 +93,7 @@
 //     it again is only safe if the operation is idempotent.
 //
 // A request whose context ended while it waited for its turn to be written
-// also matches [ErrQueued]; the channel is not affected.
+// also matches [ErrChannelBusy]; the channel is not affected.
 //
 // The original cause is kept, so errors.Is also matches it, for example
 // context.DeadlineExceeded, [ErrClosed] or [ErrBroken]. Custom strategies

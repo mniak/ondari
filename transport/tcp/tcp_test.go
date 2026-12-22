@@ -269,7 +269,6 @@ func TestClientTLSOptionErrors(t *testing.T) {
 		opts []tcp.ClientTLSOption
 		want error
 	}{
-		"skip verify with a chain":  {[]tcp.ClientTLSOption{tcp.SkipVerify(), tcp.TrustPEM(pki.CAPEM)}, tcp.ErrConflictingTrust},
 		"invalid trusted PEM":       {[]tcp.ClientTLSOption{tcp.TrustPEM([]byte("garbage"))}, tcp.ErrNoValidCerts},
 		"missing trusted file":      {[]tcp.ClientTLSOption{tcp.TrustFiles("/does/not/exist.pem")}, nil},
 		"nil pool":                  {[]tcp.ClientTLSOption{tcp.TrustPool(nil)}, nil},
@@ -282,6 +281,7 @@ func TestClientTLSOptionErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := dialConn(context.Background(), address, tcp.WithTLS(tt.opts...))
 			require.Error(t, err)
+			assert.ErrorIs(t, err, tcp.ErrInvalidTLSConfig)
 			if tt.want != nil {
 				assert.ErrorIs(t, err, tt.want)
 			}
@@ -309,6 +309,7 @@ func TestServerTLSOptionErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := tcp.Listen(context.Background(), "127.0.0.1:0", tcp.WithServerTLS(tt.opts...))
 			require.Error(t, err)
+			assert.ErrorIs(t, err, tcp.ErrInvalidTLSConfig)
 			if tt.want != nil {
 				assert.ErrorIs(t, err, tt.want)
 			}
@@ -552,4 +553,17 @@ func dialConn(ctx context.Context, address string, opts ...tcp.Option) (net.Conn
 		return nil, err
 	}
 	return conn.(net.Conn), nil
+}
+
+func TestNetworkErrorsAreNotConfigErrors(t *testing.T) {
+	pki := testpki.New(t)
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	address := raw.Addr().String()
+	require.NoError(t, raw.Close())
+
+	_, err = dialConn(context.Background(), address, tcp.WithTLS(tcp.TrustPEM(pki.CAPEM)))
+
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, tcp.ErrInvalidTLSConfig)
 }

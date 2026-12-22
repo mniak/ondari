@@ -12,6 +12,20 @@ type fifoLock struct {
 	waiters []chan struct{}
 }
 
+func waitTurn(ctx context.Context, turn chan<- struct{}) error {
+	select {
+	case turn <- struct{}{}:
+		return nil
+	default:
+	}
+	select {
+	case turn <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return busy(ctx.Err())
+	}
+}
+
 func (l *fifoLock) lock(ctx context.Context) error {
 	l.mu.Lock()
 	if !l.busy {

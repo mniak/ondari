@@ -12,9 +12,11 @@ import (
 // are invalid. They may be joined with other option errors, so test for
 // them with [errors.Is].
 var (
-	// ErrConflictingTrust means [SkipVerify] was combined with a trust
-	// source such as [TrustPEM].
-	ErrConflictingTrust = errors.New("tcp: skip verify cannot be combined with a trust chain")
+	// ErrInvalidTLSConfig is matched by every error caused by invalid TLS
+	// options, including the more specific errors below, so that errors of
+	// configuration can be told apart from errors of the network. Nothing
+	// is dialed or listened on when it is returned.
+	ErrInvalidTLSConfig = errors.New("tcp: invalid TLS configuration")
 	// ErrNoCertificate means [WithServerTLS] was given no server
 	// certificate.
 	ErrNoCertificate = errors.New("tcp: server TLS needs a certificate")
@@ -52,9 +54,11 @@ func (c *clientTLS) trust() *x509.CertPool {
 }
 
 // SkipVerify accepts any server certificate, without checking its chain or
-// its name. It cannot be combined with a trust source, which makes [Dial]
-// fail with [ErrConflictingTrust]. With [InspectServerCertificate], the
-// inspector still sees the certificates, with Skipped set.
+// its name. It overrides the trust sources, such as [TrustPEM], which may
+// still be given: the connection succeeds whether or not the certificate
+// would pass. With [InspectServerCertificate], the certificate is still
+// checked against them and the outcome reported, with Skipped set, so the
+// inspector shows whether verification would have failed.
 func SkipVerify() ClientTLSOption {
 	return func(c *clientTLS) { c.skipVerify = true }
 }
@@ -158,6 +162,18 @@ func MinVersion(v uint16) ClientTLSOption {
 	return func(c *clientTLS) { c.minVersion = v }
 }
 
+type configError struct{ err error }
+
+func (e configError) Error() string   { return e.err.Error() }
+func (e configError) Unwrap() []error { return []error{ErrInvalidTLSConfig, e.err} }
+
+func invalidConfig(err error) error {
+	if err == nil {
+		return nil
+	}
+	return configError{err}
+}
+
 func buildClientTLS(opts []ClientTLSOption, address string) (*tls.Config, error) {
 	c := &clientTLS{}
 	for _, opt := range opts {
@@ -165,9 +181,6 @@ func buildClientTLS(opts []ClientTLSOption, address string) (*tls.Config, error)
 	}
 	if len(c.errs) > 0 {
 		return nil, errors.Join(c.errs...)
-	}
-	if c.skipVerify && c.roots != nil {
-		return nil, ErrConflictingTrust
 	}
 	cfg := &tls.Config{
 		MinVersion:         tls.VersionTLS12,

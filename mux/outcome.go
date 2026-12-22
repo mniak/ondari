@@ -14,11 +14,13 @@ var (
 	// operations.
 	ErrNoResponse = errors.New("mux: request may have been sent but got no response")
 
-	// ErrQueued is matched by errors of requests that gave up while waiting
-	// for their turn to be written, because their context ended. These
-	// errors also match [ErrNotSent] and the error of the context, and leave
-	// the channel untouched.
-	ErrQueued = errors.New("mux: request gave up while queued")
+	// ErrChannelBusy is matched by errors of requests whose context ended
+	// while they waited for their turn to be written, because the channel
+	// was busy with other requests of the same requester. It says nothing
+	// about the peer. These errors also match [ErrNotSent] and the error of
+	// the context, and leave the channel untouched. A request that found
+	// the channel free never matches it.
+	ErrChannelBusy = errors.New("mux: channel busy, request gave up waiting for its turn")
 )
 
 type outcomeError struct {
@@ -47,8 +49,8 @@ func NoResponse(err error) error {
 	return classify(ErrNoResponse, err)
 }
 
-func queued(err error) error {
-	return NotSent(&outcomeError{kind: ErrQueued, err: err})
+func busy(err error) error {
+	return NotSent(&outcomeError{kind: ErrChannelBusy, err: err})
 }
 
 func classify(kind, err error) error {

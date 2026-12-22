@@ -188,10 +188,8 @@ func (r *taggedRequester) Send(ctx context.Context, request []byte) ([]byte, err
 }
 
 func (r *taggedRequester) write(ctx context.Context, frame []byte) error {
-	select {
-	case r.writing <- struct{}{}:
-	case <-ctx.Done():
-		return queued(ctx.Err())
+	if err := waitTurn(ctx, r.writing); err != nil {
+		return err
 	}
 	defer func() { <-r.writing }()
 

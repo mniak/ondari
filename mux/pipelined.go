@@ -20,7 +20,7 @@ var ErrUnexpectedResponse = errors.New("mux: response without a pending request"
 //
 // The requester keeps at most window requests in flight; zero or negative
 // means no limit. A caller waits for a free slot, and then for its turn to
-// write, until its context ends, and then gets [ErrQueued], which also
+// write, until its context ends, and then gets [ErrChannelBusy], which also
 // matches [ErrNotSent]. Requests are written one at a time. When a
 // caller gives up after its request was written, the requester keeps the
 // channel and discards the late response when it arrives; the slot stays
@@ -92,12 +92,7 @@ func (r *pipelinedRequester) acquire(ctx context.Context) error {
 	if r.slots == nil {
 		return nil
 	}
-	select {
-	case r.slots <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return waitTurn(ctx, r.slots)
 }
 
 func (r *pipelinedRequester) release() {
@@ -118,7 +113,7 @@ func (r *pipelinedRequester) Send(ctx context.Context, request []byte) ([]byte, 
 		return nil, NotSent(err)
 	}
 	if err := r.acquire(ctx); err != nil {
-		return nil, queued(err)
+		return nil, err
 	}
 	call, err := r.send(ctx, request)
 	if err != nil {
@@ -134,10 +129,8 @@ func (r *pipelinedRequester) Send(ctx context.Context, request []byte) ([]byte, 
 }
 
 func (r *pipelinedRequester) send(ctx context.Context, request []byte) (*pipelinedCall, error) {
-	select {
-	case r.writing <- struct{}{}:
-	case <-ctx.Done():
-		return nil, queued(ctx.Err())
+	if err := waitTurn(ctx, r.writing); err != nil {
+		return nil, err
 	}
 	defer func() { <-r.writing }()
 

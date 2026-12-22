@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -142,7 +143,7 @@ func TestOutcomeKeepsTheCause(t *testing.T) {
 	assert.NoError(t, mux.NotSent(nil))
 }
 
-func TestOutcomeWhenGivingUpWhileQueued(t *testing.T) {
+func TestOutcomeWhenTheChannelIsBusy(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
 			var blocked *blockingWriteChannel
@@ -163,14 +164,14 @@ func TestOutcomeWhenGivingUpWhileQueued(t *testing.T) {
 			_, err := requester.Send(ctx, []byte("second"))
 
 			assertNotSent(t, err)
-			assert.ErrorIs(t, err, mux.ErrQueued)
+			assert.ErrorIs(t, err, mux.ErrChannelBusy)
 			assert.ErrorIs(t, err, context.DeadlineExceeded)
 			assert.NoError(t, requester.Err())
 		})
 	}
 }
 
-func TestOutcomeQueuedOnlyWhenWaiting(t *testing.T) {
+func TestOutcomeBusyOnlyWhenWaiting(t *testing.T) {
 	for name, strategy := range strategies() {
 		t.Run(name, func(t *testing.T) {
 			f := start(t, strategy, upperCaseHandler)
@@ -180,7 +181,7 @@ func TestOutcomeQueuedOnlyWhenWaiting(t *testing.T) {
 			_, err := f.requester.Send(ctx, []byte("x"))
 
 			assertNotSent(t, err)
-			assert.NotErrorIs(t, err, mux.ErrQueued)
+			assert.NotErrorIs(t, err, mux.ErrChannelBusy)
 		})
 	}
 	f := start(t, mux.TagPrefix(4), mux.HandlerFunc(func(ctx context.Context, _ []byte) ([]byte, error) {
@@ -191,5 +192,40 @@ func TestOutcomeQueuedOnlyWhenWaiting(t *testing.T) {
 	defer cancel()
 	_, err := f.requester.Send(ctx, []byte("x"))
 	assertNoResponse(t, err)
-	assert.NotErrorIs(t, err, mux.ErrQueued)
+	assert.NotErrorIs(t, err, mux.ErrChannelBusy)
+}
+
+type expiringContext struct {
+	context.Context
+	done   chan struct{}
+	checks *atomic.Int32
+}
+
+func newExpiringContext() expiringContext {
+	done := make(chan struct{})
+	close(done)
+	return expiringContext{Context: context.Background(), done: done, checks: new(atomic.Int32)}
+}
+
+func (c expiringContext) Done() <-chan struct{} { return c.done }
+
+func (c expiringContext) Err() error {
+	if c.checks.Add(1) == 1 {
+		return nil
+	}
+	return context.DeadlineExceeded
+}
+
+func TestOutcomeNotBusyWhenTheChannelIsFree(t *testing.T) {
+	for name, strategy := range strategies() {
+		t.Run(name, func(t *testing.T) {
+			for range 50 {
+				f := start(t, strategy, upperCaseHandler)
+
+				_, err := f.requester.Send(newExpiringContext(), []byte("x"))
+
+				assert.NotErrorIs(t, err, mux.ErrChannelBusy)
+			}
+		})
+	}
 }
