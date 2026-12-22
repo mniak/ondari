@@ -43,10 +43,10 @@ type Tagger interface {
 // is ready. [Link.MaxInFlight] limits how many handlers run at once.
 func Tagged(t Tagger, pools TagPoolFactory) Strategy {
 	if t == nil {
-		return invalid{fmt.Errorf("mux: tagged strategy without a tagger")}
+		return invalid{errors.New("mux: tagged strategy without a tagger")}
 	}
 	if pools == nil {
-		return invalid{fmt.Errorf("mux: tagged strategy without a tag pool factory")}
+		return invalid{errors.New("mux: tagged strategy without a tag pool factory")}
 	}
 	return tagged{tagger: t, pools: pools}
 }
@@ -59,7 +59,7 @@ type tagged struct {
 func (s tagged) Requester(link Link) (Requester, error) {
 	pool := s.pools.NewPool()
 	if pool == nil {
-		return nil, fmt.Errorf("mux: tag pool factory returned nil")
+		return nil, errors.New("mux: tag pool factory returned nil")
 	}
 	r := &taggedRequester{
 		link:    link,
