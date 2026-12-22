@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.3.0
+
+This release tells busy channels apart from other failures, lets `SkipVerify`
+override trust sources, and cleans up the names and messages of errors. It
+breaks the API of v0.2.0 in the renamed and removed errors listed below.
 
 - New `ondari.ErrChannelBusy` (`mux.ErrChannelBusy`), matched by errors of
   requests whose context ended while they waited for their turn, because the
