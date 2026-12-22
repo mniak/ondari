@@ -191,7 +191,7 @@ func (r *taggedRequester) write(ctx context.Context, frame []byte) error {
 	select {
 	case r.writing <- struct{}{}:
 	case <-ctx.Done():
-		return NotSent(ctx.Err())
+		return queued(ctx.Err())
 	}
 	defer func() { <-r.writing }()
 

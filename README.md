@@ -184,10 +184,12 @@ Tag pools are called from several goroutines and must be safe for concurrent use
 
 When a request gives up on its context:
 
-- `Sequential` discards the channel, since a late response would reach the next
-  caller.
-- `Pipelined` and the tagged strategies keep the channel and drop the late
-  response.
+- If it was still waiting for its turn to be written, nothing was sent and the
+  channel is untouched, with every strategy. The error matches `ErrQueued` and
+  `ErrNotSent`.
+- If it was written, or writing it had started, `Sequential` discards the channel,
+  since a late response would reach the next caller. `Pipelined` and the tagged
+  strategies keep the channel and drop the late response.
 
 `Client.Err` reports when the channel became unusable.
 
@@ -233,9 +235,21 @@ case errors.Is(err, ondari.ErrNoResponse):
 ```
 
 The original cause is kept: `errors.Is(err, context.DeadlineExceeded)` and
-`errors.Is(err, framing.ErrRejected)` still work. The same errors are
-`mux.ErrNotSent` and `mux.ErrNoResponse` below `ondari`, and `mux.NotSent` and
-`mux.NoResponse` classify errors of custom strategies.
+`errors.Is(err, framing.ErrRejected)` still work.
+
+A request whose context ended while it waited for its turn to be written, behind
+other requests, also matches `ondari.ErrQueued`. With `Sequential`, that is a
+request that never got the channel because another one was still in flight:
+
+```go
+if errors.Is(err, ondari.ErrQueued) {
+    // the channel was busy the whole time; nothing was sent
+}
+```
+
+The same errors are `mux.ErrNotSent`, `mux.ErrNoResponse` and `mux.ErrQueued`
+below `ondari`, and `mux.NotSent` and `mux.NoResponse` classify errors of custom
+strategies.
 
 ## Reconnecting
 

@@ -19,8 +19,9 @@ var ErrUnexpectedResponse = errors.New("mux: response without a pending request"
 // must answer in the order it received the requests.
 //
 // The requester keeps at most window requests in flight; zero or negative
-// means no limit. A caller waits for a free slot until its context ends,
-// and then gets [ErrNotSent]. Requests are written one at a time. When a
+// means no limit. A caller waits for a free slot, and then for its turn to
+// write, until its context ends, and then gets [ErrQueued], which also
+// matches [ErrNotSent]. Requests are written one at a time. When a
 // caller gives up after its request was written, the requester keeps the
 // channel and discards the late response when it arrives; the slot stays
 // taken until then. A read error, a write error or an unexpected response
@@ -117,7 +118,7 @@ func (r *pipelinedRequester) Send(ctx context.Context, request []byte) ([]byte, 
 		return nil, NotSent(err)
 	}
 	if err := r.acquire(ctx); err != nil {
-		return nil, NotSent(err)
+		return nil, queued(err)
 	}
 	call, err := r.send(ctx, request)
 	if err != nil {
@@ -136,7 +137,7 @@ func (r *pipelinedRequester) send(ctx context.Context, request []byte) (*pipelin
 	select {
 	case r.writing <- struct{}{}:
 	case <-ctx.Done():
-		return nil, NotSent(ctx.Err())
+		return nil, queued(ctx.Err())
 	}
 	defer func() { <-r.writing }()
 

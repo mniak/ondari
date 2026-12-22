@@ -14,10 +14,11 @@ import (
 // to the only outstanding request.
 //
 // Callers of [Requester.Send] wait their turn in arrival order; a caller
-// whose context ends while waiting gets [ErrNotSent]. The request is
-// written and its response read within the caller's turn. If the context
-// ends after writing may have started, or the channel fails, the requester
-// becomes broken and closes the channel, since a late response would
+// whose context ends while waiting gets [ErrQueued], which also matches
+// [ErrNotSent], and the channel is not affected. The request is written and
+// its response read within the caller's turn. Only if the context ends
+// after writing may have started, or the channel fails, does the requester
+// become broken and close the channel, since a late response would
 // otherwise reach the next caller. A request refused by the framing with
 // [framing.ErrRejected] fails with [ErrNotSent] and leaves the requester
 // usable. Close returns the error of closing the channel.
@@ -48,7 +49,7 @@ type sequentialRequester struct {
 
 func (r *sequentialRequester) Send(ctx context.Context, request []byte) ([]byte, error) {
 	if err := r.turn.lock(ctx); err != nil {
-		return nil, NotSent(err)
+		return nil, queued(err)
 	}
 	defer r.turn.unlock()
 

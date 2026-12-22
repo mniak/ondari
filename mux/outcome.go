@@ -13,6 +13,12 @@ var (
 	// on them, so sending them again is only safe for idempotent
 	// operations.
 	ErrNoResponse = errors.New("mux: request may have been sent but got no response")
+
+	// ErrQueued is matched by errors of requests that gave up while waiting
+	// for their turn to be written, because their context ended. These
+	// errors also match [ErrNotSent] and the error of the context, and leave
+	// the channel untouched.
+	ErrQueued = errors.New("mux: request gave up while queued")
 )
 
 type outcomeError struct {
@@ -39,6 +45,10 @@ func NotSent(err error) error {
 // [ErrNotSent] or [ErrNoResponse].
 func NoResponse(err error) error {
 	return classify(ErrNoResponse, err)
+}
+
+func queued(err error) error {
+	return NotSent(&outcomeError{kind: ErrQueued, err: err})
 }
 
 func classify(kind, err error) error {

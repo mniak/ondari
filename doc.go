@@ -100,6 +100,9 @@
 //     response came, because the context ended or the channel broke. The peer
 //     may have acted on it, so send again only if the operation is idempotent.
 //
+// A request whose context ended while it waited for its turn to be written
+// also matches [ErrQueued]; the channel is not affected.
+//
 // Test for them with [errors.Is]. The original cause is kept, so
 // errors.Is(err, context.DeadlineExceeded) still works. [ErrClosed], [ErrIdle]
 // and [ErrUnavailable] are reported wrapped in [ErrNotSent] by [Client.Send].

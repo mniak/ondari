@@ -3,6 +3,7 @@ package mux_test
 import (
 	"context"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -139,4 +140,56 @@ func TestOutcomeKeepsTheCause(t *testing.T) {
 	assert.Equal(t, "boom", err.Error())
 	assert.Same(t, err, mux.NoResponse(err))
 	assert.NoError(t, mux.NotSent(nil))
+}
+
+func TestOutcomeWhenGivingUpWhileQueued(t *testing.T) {
+	for name, strategy := range strategies() {
+		t.Run(name, func(t *testing.T) {
+			var blocked *blockingWriteChannel
+			client, server := channelLinks(t, func(c io.ReadWriteCloser) io.ReadWriteCloser {
+				blocked = newBlockingWriteChannel(c)
+				return blocked
+			})
+			requester := startOver(t, client, server, strategy, upperCaseHandler)
+			go requester.Send(context.Background(), []byte("first"))
+			select {
+			case <-blocked.entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("the first request did not start writing")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+			defer cancel()
+
+			_, err := requester.Send(ctx, []byte("second"))
+
+			assertNotSent(t, err)
+			assert.ErrorIs(t, err, mux.ErrQueued)
+			assert.ErrorIs(t, err, context.DeadlineExceeded)
+			assert.NoError(t, requester.Err())
+		})
+	}
+}
+
+func TestOutcomeQueuedOnlyWhenWaiting(t *testing.T) {
+	for name, strategy := range strategies() {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, strategy, upperCaseHandler)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			_, err := f.requester.Send(ctx, []byte("x"))
+
+			assertNotSent(t, err)
+			assert.NotErrorIs(t, err, mux.ErrQueued)
+		})
+	}
+	f := start(t, mux.TagPrefix(4), mux.HandlerFunc(func(ctx context.Context, _ []byte) ([]byte, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	_, err := f.requester.Send(ctx, []byte("x"))
+	assertNoResponse(t, err)
+	assert.NotErrorIs(t, err, mux.ErrQueued)
 }

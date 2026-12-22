@@ -21,6 +21,12 @@ var (
 	// the context ended or the channel broke. The peer may have acted on it. It is
 	// the same value as [mux.ErrNoResponse].
 	ErrNoResponse = mux.ErrNoResponse
+	// ErrQueued is wrapped, together with [ErrNotSent] and the error of the
+	// context, by errors from [Client.Send] for a request whose context ended
+	// while it waited for its turn to be written, for example behind a slow
+	// request with [mux.Sequential]. The channel is not affected. It is the
+	// same value as [mux.ErrQueued].
+	ErrQueued = mux.ErrQueued
 	// ErrClosed reports that the client or its channel was closed. [Client.Send]
 	// returns it wrapped in [ErrNotSent] after [Client.Close], and [Client.Err]
 	// returns it after Close. It is the same value as [mux.ErrClosed].
