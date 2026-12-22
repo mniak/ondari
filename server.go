@@ -68,7 +68,7 @@ func (s *serveSettings) serve(ctx context.Context, responder mux.Responder, chan
 // ErrHandlerPanicked replaces the error of a handler that panicked. It does
 // not carry the panic value, so replying with its text leaks nothing; the
 // value and stack trace go to the logger from [WithLogger].
-var ErrHandlerPanicked = errors.New("ondari: handler panicked")
+var ErrHandlerPanicked = errors.New("handler panicked")
 
 func (s *serveSettings) call(h Handler, ctx context.Context, request []byte) (response []byte, err error) {
 	defer func() {

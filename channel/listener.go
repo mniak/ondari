@@ -9,7 +9,7 @@ import (
 
 // ErrListenerClosed is returned by [Listener.Accept] and [Listener.Dial]
 // once the listener has been closed.
-var ErrListenerClosed = errors.New("channel: listener closed")
+var ErrListenerClosed = errors.New("listener closed")
 
 // Listener is an in-memory listener. Each successful [Listener.Dial]
 // creates a [Pipe] and hands one end to a pending [Listener.Accept] and the

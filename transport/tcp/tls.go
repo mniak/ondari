@@ -16,19 +16,19 @@ var (
 	// options, including the more specific errors below, so that errors of
 	// configuration can be told apart from errors of the network. Nothing
 	// is dialed or listened on when it is returned.
-	ErrInvalidTLSConfig = errors.New("tcp: invalid TLS configuration")
+	ErrInvalidTLSConfig = errors.New("invalid TLS configuration")
 	// ErrNoServerCertificate means [WithServerTLS] was given no server
 	// certificate.
-	ErrNoServerCertificate = errors.New("tcp: server TLS needs a certificate")
+	ErrNoServerCertificate = errors.New("server TLS needs a certificate")
 	// ErrNoClientCAs means [RequireClientCert] was given without
 	// [ClientCAsPEM] or [ClientCAsFiles].
-	ErrNoClientCAs = errors.New("tcp: requiring client certificates needs client CAs")
+	ErrNoClientCAs = errors.New("requiring client certificates needs client CAs")
 	// ErrNoValidCertificates means PEM data or a file given as a trust source or
 	// as client CAs contained no valid certificate.
-	ErrNoValidCertificates = errors.New("tcp: no valid certificate found")
+	ErrNoValidCertificates = errors.New("no valid certificate found")
 	// ErrMultipleClientCertificates means more than one client certificate was
 	// given.
-	ErrMultipleClientCertificates = errors.New("tcp: more than one client certificate given")
+	ErrMultipleClientCertificates = errors.New("more than one client certificate given")
 )
 
 // ClientTLSOption configures the client side of TLS, for [WithTLS].
@@ -72,7 +72,7 @@ func TrustPEM(pemData ...[]byte) ClientTLSOption {
 	return func(c *clientTLS) {
 		for i, data := range pemData {
 			if !c.trust().AppendCertsFromPEM(data) {
-				c.errs = append(c.errs, fmt.Errorf("%w in trusted PEM #%d", ErrNoValidCertificates, i))
+				c.errs = append(c.errs, fmt.Errorf("tcp: %w in trusted PEM #%d", ErrNoValidCertificates, i))
 			}
 		}
 	}
@@ -91,7 +91,7 @@ func TrustFiles(paths ...string) ClientTLSOption {
 				continue
 			}
 			if !c.trust().AppendCertsFromPEM(data) {
-				c.errs = append(c.errs, fmt.Errorf("%w in %q", ErrNoValidCertificates, path))
+				c.errs = append(c.errs, fmt.Errorf("tcp: %w in %q", ErrNoValidCertificates, path))
 			}
 		}
 	}
@@ -149,7 +149,7 @@ func (c *clientTLS) setCert(cert tls.Certificate, err error) {
 		return
 	}
 	if c.cert != nil {
-		c.errs = append(c.errs, ErrMultipleClientCertificates)
+		c.errs = append(c.errs, fmt.Errorf("tcp: %w", ErrMultipleClientCertificates))
 		return
 	}
 	c.cert = &cert
@@ -257,7 +257,7 @@ func ClientCAsPEM(pemData ...[]byte) ServerTLSOption {
 	return func(s *serverTLS) {
 		for i, data := range pemData {
 			if !s.pool().AppendCertsFromPEM(data) {
-				s.errs = append(s.errs, fmt.Errorf("%w in client CA PEM #%d", ErrNoValidCertificates, i))
+				s.errs = append(s.errs, fmt.Errorf("tcp: %w in client CA PEM #%d", ErrNoValidCertificates, i))
 			}
 		}
 	}
@@ -274,7 +274,7 @@ func ClientCAsFiles(paths ...string) ServerTLSOption {
 				continue
 			}
 			if !s.pool().AppendCertsFromPEM(data) {
-				s.errs = append(s.errs, fmt.Errorf("%w in %q", ErrNoValidCertificates, path))
+				s.errs = append(s.errs, fmt.Errorf("tcp: %w in %q", ErrNoValidCertificates, path))
 			}
 		}
 	}
@@ -303,10 +303,10 @@ func buildServerTLS(opts []ServerTLSOption) (*tls.Config, error) {
 		return nil, errors.Join(s.errs...)
 	}
 	if len(s.certs) == 0 {
-		return nil, ErrNoServerCertificate
+		return nil, fmt.Errorf("tcp: %w", ErrNoServerCertificate)
 	}
 	if s.requireCert && s.clientCAs == nil {
-		return nil, ErrNoClientCAs
+		return nil, fmt.Errorf("tcp: %w", ErrNoClientCAs)
 	}
 	cfg := &tls.Config{
 		MinVersion:   tls.VersionTLS12,

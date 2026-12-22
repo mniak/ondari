@@ -35,14 +35,14 @@ var (
 	// ErrIdle reports that a channel was closed by [WithIdleTimeout]. On a
 	// client without reconnection, [Client.Send] returns it wrapped in [ErrNotSent];
 	// [ServeConn] returns it when its channel was closed for being idle.
-	ErrIdle = errors.New("ondari: channel closed after being idle")
+	ErrIdle = errors.New("channel closed after being idle")
 	// ErrUnavailable reports that a reconnecting client has no channel because
 	// opening failed. [Client.Send] returns it wrapped in [ErrNotSent], together with
 	// the last error of Open, until the [Backoff] delay ends.
-	ErrUnavailable = errors.New("ondari: no channel open")
+	ErrUnavailable = errors.New("no channel open")
 	// ErrNeedsOpener is returned by [NewClient] when given [WithReconnect],
 	// since reconnecting needs an [Opener]; use [Connect] instead.
-	ErrNeedsOpener = errors.New("ondari: reconnecting needs an opener, use Connect")
+	ErrNeedsOpener = errors.New("reconnecting needs an opener, use Connect")
 	errNilOpener   = errors.New("ondari: nil opener")
 )
 

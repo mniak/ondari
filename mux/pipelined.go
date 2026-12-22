@@ -12,7 +12,7 @@ import (
 // ErrUnexpectedResponse is wrapped, with [ErrBroken], by the error of a
 // [Pipelined] requester that read a response while no request was waiting
 // for one.
-var ErrUnexpectedResponse = errors.New("mux: response without a pending request")
+var ErrUnexpectedResponse = errors.New("response without a pending request")
 
 // Pipelined returns a strategy that writes requests without waiting for
 // earlier responses and matches responses to requests by order. The peer

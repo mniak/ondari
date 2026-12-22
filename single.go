@@ -12,7 +12,7 @@ import (
 
 // ErrAcceptorClosed is returned by Accept once the acceptor from [Single] is
 // closed.
-var ErrAcceptorClosed = errors.New("ondari: acceptor closed")
+var ErrAcceptorClosed = errors.New("acceptor closed")
 
 // Single returns an [Acceptor] that opens channels with opener, one at a
 // time, for [Serve]. It suits channels that cannot be open twice, such as a

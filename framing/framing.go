@@ -11,7 +11,7 @@ import (
 // before anything was written to the channel, for example because it is too
 // large or contains a delimiter. The channel remains usable after such an
 // error. Test for it with [errors.Is].
-var ErrRejected = errors.New("framing: frame rejected before anything was written")
+var ErrRejected = errors.New("frame rejected before anything was written")
 
 func reject(err error) error {
 	return fmt.Errorf("%w: %w", ErrRejected, err)

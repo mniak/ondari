@@ -12,12 +12,12 @@ var (
 	// ErrInvalidHeader is returned when a [Header] has a non-positive size,
 	// decodes to a negative length, is given or encodes to the wrong number of
 	// bytes. On write it is wrapped in [ErrRejected].
-	ErrInvalidHeader = errors.New("framing: invalid length header")
+	ErrInvalidHeader = errors.New("invalid length header")
 	// ErrLengthOverflow is returned by the built-in headers, wrapped in
 	// [ErrRejected] by [LengthPrefix], when a payload length does not fit in
 	// the header, such as 300 bytes with [Uint8]. It is about the range of
 	// the header, unlike [ErrFrameTooLarge], which is about a size limit.
-	ErrLengthOverflow = errors.New("framing: payload length does not fit in the length header")
+	ErrLengthOverflow = errors.New("payload length does not fit in the length header")
 )
 
 // Header encodes and decodes the length header of [LengthPrefix].

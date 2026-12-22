@@ -11,7 +11,7 @@ import (
 // ErrTagInUse is returned by tagged requesters, wrapped with [ErrNotSent],
 // when the [TagPool] hands out a tag that belongs to a request still
 // waiting for its response.
-var ErrTagInUse = errors.New("mux: tag pool returned a tag already in use")
+var ErrTagInUse = errors.New("tag pool returned a tag already in use")
 
 // TagPool hands out the tags of one tagged requester and takes them back.
 // One pool serves every request of its requester, so implementations must be safe

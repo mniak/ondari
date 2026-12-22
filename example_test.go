@@ -173,7 +173,7 @@ func ExampleClient_Send_errors() {
 	// true
 	// false
 	// true
-	// mux: closed
+	// closed
 }
 
 func ExampleChain() {

@@ -13,23 +13,23 @@ var (
 	// ErrClosed is the error reported by [Requester.Err] after
 	// [Requester.Close], and wrapped by the errors of requests that fail
 	// because the requester was closed.
-	ErrClosed = errors.New("mux: closed")
+	ErrClosed = errors.New("closed")
 
 	// ErrBroken is wrapped, together with the original cause, by the error
 	// a requester stores when its channel fails: a read or write error, an
 	// interrupted request in [Sequential], or a response without a pending
 	// request in [Pipelined]. A broken requester stays broken; every later
 	// [Requester.Send] fails with [ErrNotSent].
-	ErrBroken = errors.New("mux: channel is unusable")
+	ErrBroken = errors.New("channel is unusable")
 
 	// ErrShortFrame is wrapped by the error [Prefix] returns from Unwrap
 	// when a frame is shorter than the tag.
-	ErrShortFrame = errors.New("mux: frame shorter than its tag")
+	ErrShortFrame = errors.New("frame shorter than its tag")
 
 	// ErrNoFreeTag is returned by the built-in tag pools when
 	// they find no free tag, and by tagged requesters, wrapped with
 	// [ErrNotSent], for the same reason.
-	ErrNoFreeTag = errors.New("mux: no free tag")
+	ErrNoFreeTag = errors.New("no free tag")
 )
 
 // Handler answers one request on the responder side. It receives the

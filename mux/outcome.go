@@ -6,13 +6,13 @@ var (
 	// ErrNotSent is matched by errors of requests that were never written
 	// to the channel, so the peer never saw them and sending them again is
 	// safe.
-	ErrNotSent = errors.New("mux: request not sent")
+	ErrNotSent = errors.New("request not sent")
 
 	// ErrNoResponse is matched by errors of requests that were written, or
 	// whose writing started, but got no response. The peer may have acted
 	// on them, so sending them again is only safe for idempotent
 	// operations.
-	ErrNoResponse = errors.New("mux: request may have been sent but got no response")
+	ErrNoResponse = errors.New("request may have been sent but got no response")
 
 	// ErrChannelBusy is matched by errors of requests whose context ended
 	// while they waited for their turn to be written, because the channel
@@ -20,7 +20,7 @@ var (
 	// about the peer. These errors also match [ErrNotSent] and the error of
 	// the context, and leave the channel untouched. A request that found
 	// the channel free never matches it.
-	ErrChannelBusy = errors.New("mux: channel busy, request gave up waiting for its turn")
+	ErrChannelBusy = errors.New("channel busy, request gave up waiting for its turn")
 )
 
 type outcomeError struct {

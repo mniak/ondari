@@ -33,6 +33,10 @@
   `channel.Traced` now return `os.ErrNoDeadline`, like `ondari.Single` does.
 - The messages of `ondari.ErrIdle` and `ondari.ErrUnavailable` now say "channel"
   instead of "connection".
+- Sentinel errors no longer carry a package prefix in their message, such as
+  "mux: " or "tcp: ". Code that adds context wraps them with a prefix where it
+  helps, such as the TLS option errors of `transport/tcp`. Code that compares
+  messages instead of using `errors.Is` may need updating.
 
 ## v0.2.0
 

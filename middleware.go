@@ -47,7 +47,7 @@ type Sender interface {
 
 // ErrNoUpstream is returned by a handler from [Forward] when given a nil
 // [Sender].
-var ErrNoUpstream = errors.New("ondari: nothing to forward to")
+var ErrNoUpstream = errors.New("nothing to forward to")
 
 // Forward returns a [Handler] that passes every request to to and returns its
 // response and error, with the context of the request. If to is nil, the

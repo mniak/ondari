@@ -12,16 +12,16 @@ import (
 var (
 	// ErrDelimiterInPayload is returned, wrapped in [ErrRejected], by [Reject]
 	// when a payload contains the end delimiter.
-	ErrDelimiterInPayload = errors.New("framing: payload contains the delimiter")
+	ErrDelimiterInPayload = errors.New("payload contains the delimiter")
 	// ErrMissingDelimiters is returned, wrapped in [ErrRejected], when
 	// [KeepDelimiters] is set and a frame written does not start with the
 	// start delimiter and end with the end delimiter.
-	ErrMissingDelimiters = errors.New("framing: frame does not carry its delimiters")
+	ErrMissingDelimiters = errors.New("frame does not carry its delimiters")
 	// ErrFrameTooLarge is returned when a body exceeds the maximum size. On
 	// write it is wrapped in [ErrRejected] and the channel stays usable; on
 	// read the channel is left unusable, since the rest of the frame is still
 	// on the wire.
-	ErrFrameTooLarge = errors.New("framing: frame exceeds the maximum size")
+	ErrFrameTooLarge = errors.New("frame exceeds the maximum size")
 )
 
 // DefaultMaxSize is the maximum body size, in bytes, used by [Enclosed] and

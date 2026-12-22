@@ -75,7 +75,7 @@ func ExampleListener_Close() {
 
 	_, err := ln.Dial(context.Background())
 	fmt.Println(err)
-	// Output: channel: listener closed
+	// Output: listener closed
 }
 
 func ExampleTrace() {
