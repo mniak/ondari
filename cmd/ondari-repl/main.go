@@ -73,6 +73,12 @@ Framings:
 SEQ, START and END accept the escapes \n, \r, \t, \\, \, and \xHH.`,
 		Args: cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
+			if err := cmd.ValidateRequiredFlags(); err != nil {
+				return err
+			}
+			if err := cmd.ValidateFlagGroups(); err != nil {
+				return err
+			}
 			for _, name := range slices.Sorted(maps.Keys(transportFlags)) {
 				transports := transportFlags[name]
 				if cmd.Flags().Changed(name) && !slices.Contains(transports, target.Transport) {

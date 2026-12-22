@@ -83,6 +83,12 @@ type Sender interface {
 // Loop reads lines from reader, sends them through client and writes the
 // responses to out.
 func Loop(ctx context.Context, reader LineReader, out io.Writer, client Sender, cfg Config) error {
+	var interrupts chan os.Signal
+	if _, ok := reader.(*terminalReader); ok {
+		interrupts = make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt)
+		defer signal.Stop(interrupts)
+	}
 	var pending, last string
 	interrupted := false
 	addHistory := func(line string) {
@@ -124,9 +130,7 @@ func Loop(ctx context.Context, reader LineReader, out io.Writer, client Sender, 
 			continue
 		}
 
-		sendCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
-		response, err := client.Send(sendCtx, payload)
-		stop()
+		response, err := send(ctx, client, payload, interrupts)
 		if err != nil {
 			fmt.Fprintf(out, "%s%v\n", PromptError, err)
 			if KeepLine(err) {
@@ -145,6 +149,32 @@ func Loop(ctx context.Context, reader LineReader, out io.Writer, client Sender, 
 		addHistory(line)
 		fmt.Fprintf(out, "%s%s\n", PromptResponse, FormatResponse(response, cfg.Hex))
 	}
+}
+
+// send sends payload, cancelling it on an interrupt. With interrupts nil, an
+// interrupt outside of a send keeps its default behavior.
+func send(ctx context.Context, client Sender, payload []byte, interrupts chan os.Signal) ([]byte, error) {
+	if interrupts == nil {
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
+		return client.Send(ctx, payload)
+	}
+	select {
+	case <-interrupts:
+	default:
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-interrupts:
+			cancel()
+		case <-done:
+		}
+	}()
+	return client.Send(ctx, payload)
 }
 
 // KeepLine reports whether the line that failed with err should be offered
