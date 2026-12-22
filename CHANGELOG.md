@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- New `ondari-repl` command, in its own module `github.com/mniak/ondari/cmd/ondari-repl`.
+  It connects to a server over any transport, sends every typed line as a
+  request, in text or hex, and shows the response. Lines refused by the framing
+  stay in the prompt for editing.
+
 ## v0.3.0
 
 This release tells busy channels apart from other failures, lets `SkipVerify`

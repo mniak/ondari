@@ -532,6 +532,19 @@ The [examples](examples) directory holds runnable programs for each feature:
 go run ./examples/echo-tcp
 ```
 
+## REPL
+
+[ondari-repl](cmd/ondari-repl) connects to a server, sends every typed line as
+a request and shows the response, with line editing and history:
+
+```sh
+go install github.com/mniak/ondari/cmd/ondari-repl@latest
+ondari-repl --target tcp:127.0.0.1:1500 --framing lp2
+ondari-repl --target 'exec:./worker --quiet' --framing 'enclosed:\x02,\x03' --hex
+```
+
+`ondari-repl --help` lists the targets, framings and options.
+
 ## Developing
 
 The separate modules require a published version of `ondari`. To work on them
@@ -539,7 +552,7 @@ together with the code of this repository, create a Go workspace, which is
 local and ignored by git:
 
 ```sh
-go work init . ./transport/serial ./transport/websocket
+go work init . ./transport/serial ./transport/websocket ./cmd/ondari-repl
 ```
 
 To test a module as its users get it, turn the workspace off:
