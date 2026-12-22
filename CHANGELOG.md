@@ -17,6 +17,10 @@
   whatever the certificate. With `tcp.InspectServerCertificate`, the certificate
   is still checked against the trust sources and the outcome reported, with
   `Skipped` set, without failing the handshake.
+- Breaking: `framing.ErrTooLarge` was renamed to `framing.ErrLengthOverflow`, so it
+  is no longer mistaken for `framing.ErrFrameTooLarge`. It means a payload length
+  does not fit in the length header; `ErrFrameTooLarge` means a frame exceeds the
+  maximum size.
 
 ## v0.2.0
 

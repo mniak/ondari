@@ -168,7 +168,7 @@ func TestRejectedRequestsDoNotBreakTheChannel(t *testing.T) {
 
 				_, err := c.Send(context.Background(), make([]byte, 300))
 				assert.ErrorIs(t, err, framing.ErrRejected)
-				assert.ErrorIs(t, err, framing.ErrTooLarge)
+				assert.ErrorIs(t, err, framing.ErrLengthOverflow)
 
 				got, err := c.Send(context.Background(), []byte("small"))
 				require.NoError(t, err)

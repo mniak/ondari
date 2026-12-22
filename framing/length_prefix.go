@@ -13,9 +13,11 @@ var (
 	// decodes to a negative length, is given or encodes to the wrong number of
 	// bytes. On write it is wrapped in [ErrRejected].
 	ErrInvalidHeader = errors.New("framing: invalid length header")
-	// ErrTooLarge is returned by the built-in headers, wrapped in
-	// [ErrRejected] by [LengthPrefix], when a payload length does not fit.
-	ErrTooLarge = errors.New("framing: payload too large for the length header")
+	// ErrLengthOverflow is returned by the built-in headers, wrapped in
+	// [ErrRejected] by [LengthPrefix], when a payload length does not fit in
+	// the header, such as 300 bytes with [Uint8]. It is about the range of
+	// the header, unlike [ErrFrameTooLarge], which is about a size limit.
+	ErrLengthOverflow = errors.New("framing: payload length does not fit in the length header")
 )
 
 // Header encodes and decodes the length header of [LengthPrefix].
@@ -49,7 +51,7 @@ func (uint8Header) Size() int { return 1 }
 
 func (uint8Header) Encode(n int) ([]byte, error) {
 	if n < 0 || n > 0xFF {
-		return nil, fmt.Errorf("%w: %d bytes do not fit in 1 byte", ErrTooLarge, n)
+		return nil, fmt.Errorf("%w: %d bytes do not fit in 1 byte", ErrLengthOverflow, n)
 	}
 	return []byte{byte(n)}, nil
 }
@@ -69,7 +71,7 @@ func (uint16Header) Size() int { return 2 }
 
 func (h uint16Header) Encode(n int) ([]byte, error) {
 	if n < 0 || n > 0xFFFF {
-		return nil, fmt.Errorf("%w: %d bytes do not fit in 2 bytes", ErrTooLarge, n)
+		return nil, fmt.Errorf("%w: %d bytes do not fit in 2 bytes", ErrLengthOverflow, n)
 	}
 	b := make([]byte, 2)
 	h.order.PutUint16(b, uint16(n))

@@ -103,7 +103,7 @@ func TestLengthPrefixRejectsPayloadsThatDoNotFitTheHeader(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rw, out := newDuplex(nil)
 			err := framing.LengthPrefix(tt.header).NewFramer(rw).WriteFrame(make([]byte, tt.size))
-			assert.ErrorIs(t, err, framing.ErrTooLarge)
+			assert.ErrorIs(t, err, framing.ErrLengthOverflow)
 			assert.ErrorIs(t, err, framing.ErrRejected)
 			assert.Zero(t, out.Len())
 		})
@@ -129,7 +129,7 @@ func (asciiDecimal4) Size() int { return 4 }
 
 func (asciiDecimal4) Encode(n int) ([]byte, error) {
 	if n > 9999 {
-		return nil, framing.ErrTooLarge
+		return nil, framing.ErrLengthOverflow
 	}
 	b := []byte("0000")
 	for i := 3; i >= 0 && n > 0; i-- {

@@ -69,7 +69,7 @@
 //
 // A frame refused before anything was written to the channel fails with an
 // error that wraps [ErrRejected], together with the specific cause, such as
-// [ErrTooLarge], [ErrFrameTooLarge], [ErrDelimiterInPayload] or
+// [ErrLengthOverflow], [ErrFrameTooLarge], [ErrDelimiterInPayload] or
 // [ErrMissingDelimiters]. The channel stays usable after a rejection, and the
 // mux relies on this to fail only the request involved. Any other write
 // error may have left part of a frame on the channel.
