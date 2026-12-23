@@ -547,20 +547,54 @@ ondari-repl --target 'exec:./worker --quiet' --framing 'enclosed:\x02,\x03' --he
 
 ## Developing
 
+The tasks of the repository are [mage](https://magefile.org) targets, which run
+the same on every platform. Install mage with
+`go install github.com/magefile/mage@latest`, then list the targets with
+`mage -l`.
+
 The separate modules require a published version of `ondari`. To work on them
 together with the code of this repository, create a Go workspace, which is
 local and ignored by git:
 
 ```sh
-go work init . ./transport/serial ./transport/websocket ./cmd/ondari-repl
+mage work
 ```
+
+The workspace includes `magefiles`, the module of the targets, without which
+mage cannot build them while a workspace is in use. To add it to an existing
+workspace, run `go work use ./magefiles`.
+
+Each of these targets runs in every module:
+
+| Target | Runs |
+|--------|------|
+| `mage test` | the tests |
+| `mage race` | the tests with the race detector |
+| `mage vet` | `go vet` |
+| `mage cover` | the tests with coverage, writing profiles and HTML reports to `coverage/` |
+| `mage fuzz` | every fuzz test for `FUZZTIME` each (10s by default) |
+| `mage tidy` | `go mod tidy` outside the workspace, as users build the module |
 
 To test a module as its users get it, turn the workspace off:
 `GOWORK=off go test ./...`.
 
-When a separate module needs something new in `ondari`, tag `ondari` first
-(`vX.Y.Z`), then update the module with `go get github.com/mniak/ondari@vX.Y.Z`
-and tag it with its path as prefix, such as `transport/serial/vX.Y.Z`.
+### Releasing
+
+Every module is released with the same version, on the same commit:
+
+```sh
+mage release v1.2.3
+```
+
+It requires a clean `main` and an `## Unreleased` section in the changelog, and
+runs the tests. Then it renames that section to the version, updates the modules
+that require other modules of the repository to require the new version, commits
+everything as `Release v1.2.3` and creates the tags `v1.2.3`,
+`transport/serial/v1.2.3`, `transport/websocket/v1.2.3` and
+`cmd/ondari-repl/v1.2.3`. The `go.sum` lines of the new versions are computed
+locally, before anything is published. Nothing is pushed: the command to push
+is printed at the end. If something fails, the command to undo the release
+commit is printed instead.
 
 ## Logging
 
