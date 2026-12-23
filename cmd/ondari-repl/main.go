@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -15,10 +16,25 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// version is set when building a release.
+var version string
+
 func main() {
 	if err := NewCommand().ExecuteContext(context.Background()); err != nil {
 		os.Exit(1)
 	}
+}
+
+// Version returns the version of the command: the one set when building a
+// release, or else the version of the module it was installed from.
+func Version() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Version
+	}
+	return "(unknown)"
 }
 
 // transportFlags lists the flags that only apply to some transports.
@@ -71,7 +87,8 @@ Framings:
   raw                  whatever each read returns
 
 SEQ, START and END accept the escapes \n, \r, \t, \\, \, and \xHH.`,
-		Args: cobra.NoArgs,
+		Version: Version(),
+		Args:    cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			if err := cmd.ValidateRequiredFlags(); err != nil {
 				return err

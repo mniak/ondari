@@ -25,6 +25,15 @@ func execute(args []string, input string) (string, string, error) {
 	return out.String(), errOut.String(), err
 }
 
+func TestCommandShowsVersionWithoutRequiredFlags(t *testing.T) {
+	version = "v1.2.3"
+	t.Cleanup(func() { version = "" })
+
+	out, _, err := execute([]string{"--version"}, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "v1.2.3")
+}
+
 func TestCommandArgumentErrorsShowUsage(t *testing.T) {
 	tests := []struct {
 		name string
