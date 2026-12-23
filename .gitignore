@@ -1,2 +1,5 @@
 go.work
 go.work.sum
+/cmd/ondari-repl/ondari-repl
+/cmd/ondari-repl/ondari-repl.exe
+/coverage/
