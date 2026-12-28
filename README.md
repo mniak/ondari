@@ -539,9 +539,15 @@ a request and shows the response, with line editing and history:
 
 ```sh
 go install github.com/mniak/ondari/cmd/ondari-repl@latest
-ondari-repl --target tcp:127.0.0.1:1500 --framing lp2
+ondari-repl --target tcp:127.0.0.1:1500 --framing lp2be
 ondari-repl --target 'exec:./worker --quiet' --framing 'enclosed:\x02,\x03' --hex
 ```
+
+Length prefixes require an explicit byte order: `lp2be` uses a 2-byte
+big-endian length, and `lp2le` uses a 2-byte little-endian length. For a payload
+of 3 bytes, their headers are `00 03` and `03 00`, respectively. `lp1` uses a
+single byte, so byte order does not apply. The ambiguous name `lp2` is rejected;
+replace it with `lp2be` to keep its previous behavior.
 
 `ondari-repl --help` lists the targets, framings and options.
 

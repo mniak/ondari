@@ -78,7 +78,9 @@ Targets:
   exec:'CMD ARGS...'   subprocess, talking through its stdin and stdout
 
 Framings:
-  lp1, lp2, lp2le      length prefix of 1 byte, 2 bytes big endian or little endian
+  lp1                  1-byte length prefix (no byte order)
+  lp2be                2-byte big-endian length prefix
+  lp2le                2-byte little-endian length prefix
   line, crlf           terminated by \n or \r\n
   stx-etx              enclosed by 0x02 and 0x03
   term:SEQ             terminated by SEQ
@@ -118,7 +120,7 @@ SEQ, START and END accept the escapes \n, \r, \t, \\, \, and \xHH.`,
 
 	flags := cmd.Flags()
 	flags.Var(&target, "target", "where to connect, such as tcp:HOST:PORT")
-	flags.Var(&framing, "framing", "how messages are delimited, such as lp2")
+	flags.Var(&framing, "framing", "how messages are delimited, such as lp2be or lp2le")
 	flags.Var(muxFlag, "mux", "how responses are matched to requests: sequential or tag:N")
 	flags.BoolVar(&cfg.Hex, "hex", false, "type requests and show responses in hex")
 	flags.DurationVar(&cfg.Timeout, "timeout", 30*time.Second, "how long to wait for each response, 0 for no limit")

@@ -6,6 +6,9 @@
   It connects to a server over any transport, sends every typed line as a
   request, in text or hex, and shows the response. Lines refused by the framing
   stay in the prompt for editing. `ondari-repl --version` shows its version.
+- REPL length prefixes explicitly select byte order with `lp2be` (big endian)
+  or `lp2le` (little endian). The ambiguous `lp2` is rejected with guidance;
+  replace it with `lp2be` to preserve its previous behavior.
 - Fuzz tests for the framings, `mux.Prefix` and the parsing of `ondari-repl`.
 - Every module is now released with the same version on a single commit, by
   `mage release`. The tasks of the repository are mage targets, listed by

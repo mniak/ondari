@@ -12,7 +12,7 @@ import (
 
 // FramingNames lists the values accepted by [FramingFlag], for help and
 // completion.
-var FramingNames = []string{"lp1", "lp2", "lp2le", "line", "crlf", "stx-etx", "term:", "enclosed:", "fixed:", "raw"}
+var FramingNames = []string{"lp1", "lp2be", "lp2le", "line", "crlf", "stx-etx", "term:", "enclosed:", "fixed:", "raw"}
 
 // RawBufferSize is the buffer size of the raw framing.
 const RawBufferSize = 4096
@@ -43,6 +43,8 @@ func ParseFraming(s string) (framing.Factory, error) {
 	case "lp1":
 		return framing.LengthPrefix(framing.Uint8), nil
 	case "lp2":
+		return nil, errors.New("framing \"lp2\" requires an explicit byte order: use lp2be (big endian) or lp2le (little endian)")
+	case "lp2be":
 		return framing.LengthPrefix(framing.Uint16BE), nil
 	case "lp2le":
 		return framing.LengthPrefix(framing.Uint16LE), nil

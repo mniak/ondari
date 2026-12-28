@@ -40,14 +40,15 @@ func TestCommandArgumentErrorsShowUsage(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"missing target", []string{"--framing", "lp2"}, `required flag(s) "target" not set`},
+		{"missing target", []string{"--framing", "lp2be"}, `required flag(s) "target" not set`},
 		{"missing framing", []string{"--target", "tcp:h:1"}, `required flag(s) "framing" not set`},
-		{"bad target", []string{"--target", "foo:bar", "--framing", "lp2"}, `unknown transport "foo"`},
+		{"bad target", []string{"--target", "foo:bar", "--framing", "lp2be"}, `unknown transport "foo"`},
 		{"bad framing", []string{"--target", "tcp:h:1", "--framing", "lp9"}, `unknown framing "lp9"`},
-		{"flag of another transport", []string{"--target", "tcp:h:1", "--framing", "lp2", "--baud", "115200"}, "--baud only applies to the serial transports"},
-		{"cert without key", []string{"--target", "tls:h:1", "--framing", "lp2", "--tls-cert", "c.pem"}, "tls-key"},
-		{"bad parity", []string{"--target", "serial:/dev/x", "--framing", "lp2", "--parity", "x"}, `invalid --parity "x"`},
-		{"positional args", []string{"--target", "tcp:h:1", "--framing", "lp2", "extra"}, "unknown command"},
+		{"ambiguous byte order", []string{"--target", "tcp:h:1", "--framing", "lp2"}, "use lp2be (big endian) or lp2le (little endian)"},
+		{"flag of another transport", []string{"--target", "tcp:h:1", "--framing", "lp2be", "--baud", "115200"}, "--baud only applies to the serial transports"},
+		{"cert without key", []string{"--target", "tls:h:1", "--framing", "lp2be", "--tls-cert", "c.pem"}, "tls-key"},
+		{"bad parity", []string{"--target", "serial:/dev/x", "--framing", "lp2be", "--parity", "x"}, `invalid --parity "x"`},
+		{"positional args", []string{"--target", "tcp:h:1", "--framing", "lp2be", "extra"}, "unknown command"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
